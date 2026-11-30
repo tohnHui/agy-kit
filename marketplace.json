@@ -1,0 +1,16 @@
+{
+  "name": "agy-kit",
+  "owner": {
+    "name": "tohnHui"
+  },
+  "plugins": [
+    {
+      "name": "agy-hud",
+      "version": "1.0.0",
+      "description": "Zero-dependency modular statusline HUD for Google Antigravity CLI (agy).",
+      "source": {
+        "url": "https://github.com/tohnHui/agy-kit/tree/main/plugins/agy-hud"
+      }
+    }
+  ]
+}

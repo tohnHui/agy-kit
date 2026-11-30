@@ -1,0 +1,24 @@
+{
+  "name": "agy-hud",
+  "version": "1.0.0",
+  "description": "Zero-dependency modular statusline HUD for Google Antigravity CLI (agy).",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "agy-hud": "./bin/agy-hud.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "preview": "node ./bin/agy-hud.mjs preview"
+  },
+  "keywords": [
+    "antigravity",
+    "agy",
+    "cli",
+    "statusline",
+    "hud"
+  ]
+}
