@@ -11,7 +11,7 @@
     "agy-hud": "./bin/agy-hud.mjs"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs",
+    "test": "node --test",
     "preview": "node ./bin/agy-hud.mjs preview"
   },
   "keywords": [
