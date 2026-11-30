@@ -1,0 +1,7 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "agy-insights",
+  "displayName": "AGY Insights",
+  "version": "1.0.0",
+  "description": "Local-first session analytics and 3-stage AI insights report generator (HTML/JSON) for Google Antigravity CLI and Desktop."
+}

@@ -9,6 +9,7 @@ Personal open-source toolkit & plugin marketplace for **Google Antigravity CLI (
 | Plugin | Path | Description |
 | :--- | :--- | :--- |
 | **`agy-hud`** | [`plugins/agy-hud`](./plugins/agy-hud) | Zero-dependency modular statusline HUD (model, context/quota bars, cache hit rate, session title, directory, Git branch/commit/dirty state, transcript activity & step progress). |
+| **`agy-insights`** | [`plugins/agy-insights`](./plugins/agy-insights) | Local-first session analytics & 3-stage AI insights report generator (`report.html` + `report.json`) via local `agy -p --json-schema`, with `/insights` skill. |
 
 ## Quick Start / 快速上手
 

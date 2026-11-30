@@ -1,0 +1,23 @@
+{
+  "name": "agy-insights",
+  "version": "1.0.0",
+  "description": "Local-first session insights & interactive HTML report generator for Google Antigravity (agy).",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "bin": {
+    "agy-insights": "./bin/agy-insights.mjs"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "antigravity",
+    "agy",
+    "insights",
+    "analytics",
+    "cli"
+  ]
+}

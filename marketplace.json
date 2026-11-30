@@ -11,6 +11,14 @@
       "source": {
         "url": "https://github.com/tohnHui/agy-kit/tree/main/plugins/agy-hud"
       }
+    },
+    {
+      "name": "agy-insights",
+      "version": "1.0.0",
+      "description": "Local-first session analytics and 3-stage AI insights report generator (HTML/JSON) for Google Antigravity CLI and Desktop.",
+      "source": {
+        "url": "https://github.com/tohnHui/agy-kit/tree/main/plugins/agy-insights"
+      }
     }
   ]
 }
