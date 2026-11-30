@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-agy-hud:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        node-version: [20]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Run agy-hud unit tests
+        working-directory: plugins/agy-hud
+        run: npm test
+
+      - name: Run agy-hud preview smoke test
+        working-directory: plugins/agy-hud
+        run: |
+          node ./bin/agy-hud.mjs preview compact 90
+          node ./bin/agy-hud.mjs preview standard 116
+          node ./bin/agy-hud.mjs preview full 130

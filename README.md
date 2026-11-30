@@ -53,6 +53,10 @@ Validate each plugin locally before pushing:
 agy plugin validate --strict ./plugins/<plugin-name>
 ```
 
+## Contributing / 参与贡献
+
+Issues and Pull Requests are welcome — see [CONTRIBUTING.md](./CONTRIBUTING.md) for local test and plugin validation steps.
+
 ## License
 
 [MIT](./LICENSE)
