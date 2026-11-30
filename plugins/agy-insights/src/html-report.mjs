@@ -41,6 +41,7 @@ const LABELS = {
     copied: '已复制',
     evidence: '来源会话证据',
     noLlmBanner: '当前为离线统计模式（--no-llm）。去掉 --no-llm 即可启用本机 agy -p 批量深度洞察分析。',
+    llmFailedBanner: 'AI 深度分析失败，本次仅展示本地统计数据。首个错误：',
     projects: '项目分布',
     tools: '高频工具 Top',
     models: '模型调用分布',
@@ -97,6 +98,7 @@ const LABELS = {
     copied: 'Copied',
     evidence: 'Source Session Evidence',
     noLlmBanner: 'Generated in offline stats mode (--no-llm). Run without --no-llm to enable batched AI insights via local agy CLI.',
+    llmFailedBanner: 'AI analysis failed; showing local statistics only. First error: ',
     projects: 'Projects',
     tools: 'Top Tools',
     models: 'Models',
@@ -193,6 +195,10 @@ function renderQualityMetricsHtml(facetMetrics, t) {
 
 function renderLlmSectionsHtml(llm, t) {
   if (!llm || !llm.sections) {
+    const firstErr = llm?.extractionErrors?.[0]?.error;
+    if (firstErr) {
+      return `<div class="banner warn-banner"><strong>${escapeHtmlText(t.llmFailedBanner)}</strong><code>${escapeHtmlText(firstErr)}</code></div>`;
+    }
     return `<div class="banner">${escapeHtmlText(t.noLlmBanner)}</div>`;
   }
 
@@ -454,6 +460,7 @@ export function renderHtmlReport(report) {
   .pill { font-size: 0.78rem; padding: 2px 8px; border-radius: 999px; background: var(--code); color: var(--accent); border: 1px solid var(--border); }
   .warn-pill { color: var(--warn); }
   .banner { border: 1px dashed var(--accent); background: var(--card); border-radius: 10px; padding: 14px 16px; margin-bottom: 16px; color: var(--muted); }
+  .banner.warn-banner { border-color: var(--warn); color: var(--text); }
   .bar-list { display: flex; flex-direction: column; gap: 8px; }
   .bar-row { display: grid; grid-template-columns: 160px 1fr 48px; gap: 10px; align-items: center; font-size: 0.88rem; }
   .bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

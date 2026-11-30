@@ -9,7 +9,7 @@ import {
   parseAgyModelsOutput,
   selectModelByTier,
 } from '../src/agy-provider.mjs';
-import { parseCliArguments } from '../src/cli.mjs';
+import { executeInsightsCli, parseCliArguments } from '../src/cli.mjs';
 import {
   chunkSessionsIntoBatches,
   inspectFacetCacheStatus,
@@ -206,5 +206,87 @@ test('runInsightsLlmPipeline extracts facets in batches, caches them, and valida
     assert.equal(callCount, 1);
   } finally {
     fs.rmSync(tmpCache, { recursive: true, force: true });
+  }
+});
+
+test('executeInsightsCli exits non-zero and prints first error to stderr when all AI batches fail', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-insights-fail-'));
+  const brainRoot = path.join(tmpDir, 'brain');
+  const sessionDir = path.join(brainRoot, 'sess-fail-1', '.system_generated', 'logs');
+  const cacheRoot = path.join(tmpDir, 'cache');
+  const outDir = path.join(tmpDir, 'out');
+  fs.mkdirSync(sessionDir, { recursive: true });
+
+  const jsonl = [
+    JSON.stringify({
+      type: 'USER_INPUT',
+      source: 'USER_EXPLICIT',
+      created_at: '2026-11-30T02:00:00Z',
+      content: '<USER_REQUEST>\n分析 /Users/alice/Projects/AppA/src/main.ts 的构建错误\n</USER_REQUEST>',
+    }),
+    JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-11-30T02:01:00Z',
+      model: 'gemini-4-neon-high',
+      tool_calls: [{ name: 'read_file', args: { Path: '"/Users/alice/Projects/AppA/src/main.ts"' } }],
+    }),
+    JSON.stringify({
+      type: 'USER_INPUT',
+      source: 'USER_EXPLICIT',
+      created_at: '2026-11-30T02:03:00Z',
+      content: '<USER_REQUEST>\n再看下测试输出\n</USER_REQUEST>',
+    }),
+    JSON.stringify({
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-11-30T02:04:00Z',
+      model: 'gemini-4-neon-high',
+      content: '已完成排查',
+    }),
+  ].join('\n');
+  fs.writeFileSync(path.join(sessionDir, 'transcript.jsonl'), jsonl, 'utf8');
+
+  const stderrChunks = [];
+  const stdoutChunks = [];
+  const origStderrWrite = process.stderr.write.bind(process.stderr);
+  const origStdoutWrite = process.stdout.write.bind(process.stdout);
+  process.stderr.write = (chunk) => {
+    stderrChunks.push(String(chunk));
+    return true;
+  };
+  process.stdout.write = (chunk) => {
+    stdoutChunks.push(String(chunk));
+    return true;
+  };
+
+  try {
+    const res = await executeInsightsCli(['--days', 'all', '--no-open', '--out-dir', outDir], {
+      brainRoots: [{ dir: brainRoot, surface: 'antigravity-cli' }],
+      cacheRoot,
+      availableModels: [],
+      disableOpen: true,
+      provider: {
+        name: 'failing-provider',
+        async invokeStructured() {
+          throw new Error('spawn /nonexistent/agy ENOENT');
+        },
+      },
+    });
+
+    assert.equal(res.exitCode, 1);
+    assert.equal(res.outputSummary.failed, true);
+    assert.equal(res.outputSummary.firstError, 'spawn /nonexistent/agy ENOENT');
+    assert.match(stderrChunks.join(''), /spawn \/nonexistent\/agy ENOENT/);
+
+    const html = fs.readFileSync(path.join(outDir, 'report.html'), 'utf8');
+    const md = fs.readFileSync(path.join(outDir, 'report.md'), 'utf8');
+    assert.match(html, /AI 深度分析失败/);
+    assert.match(html, /spawn \/nonexistent\/agy ENOENT/);
+    assert.doesNotMatch(html, /当前为离线统计模式（--no-llm）/);
+    assert.match(md, /AI 深度分析失败/);
+    assert.doesNotMatch(md, /当前为离线统计模式（`--no-llm`）/);
+  } finally {
+    process.stderr.write = origStderrWrite;
+    process.stdout.write = origStdoutWrite;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

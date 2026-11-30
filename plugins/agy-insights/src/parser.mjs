@@ -161,7 +161,60 @@ function detectLanguageFromPath(filePath) {
   return EXTENSION_LANGUAGE_MAP[ext] || '';
 }
 
-function inferProjectRootFromPath(filePath) {
+const WORKSPACE_CONTAINER_DIRS = new Set([
+  'projects',
+  'project',
+  'work',
+  '_work',
+  'workspace',
+  'workspaces',
+  'code',
+  'dev',
+  'repos',
+  'repo',
+  'src',
+  'github',
+  'gitlab',
+  'gitee',
+  'documents',
+  'desktop',
+  'sites',
+  'apps',
+]);
+
+const IN_REPO_SUBDIRS = new Set([
+  'src',
+  'lib',
+  'libs',
+  'test',
+  'tests',
+  '__tests__',
+  'spec',
+  'specs',
+  'docs',
+  'doc',
+  'bin',
+  'cmd',
+  'pkg',
+  'internal',
+  'include',
+  'scripts',
+  'build',
+  'dist',
+  'out',
+  'public',
+  'assets',
+  'resources',
+  'config',
+  'configs',
+  'packages',
+  'plugins',
+  'node_modules',
+  '.git',
+  '.github',
+]);
+
+export function inferProjectRootFromPath(filePath) {
   if (!filePath) return '';
   const normalized = filePath.replace(/\//g, '\\');
   if (
@@ -178,8 +231,21 @@ function inferProjectRootFromPath(filePath) {
     return `${winMatch[1].toUpperCase()}:\\${winMatch[2].replace(/\\$/, '')}`;
   }
   const unixPath = filePath.replace(/\\/g, '/');
-  const unixMatch = unixPath.match(/^(\/(?:Users|home)\/[^/]+\/[^/]+)/);
-  if (unixMatch) return unixMatch[1];
+  const unixHomeMatch = unixPath.match(/^(\/(?:Users|home)\/[^/]+)\/(.+)$/);
+  if (unixHomeMatch) {
+    const homePrefix = unixHomeMatch[1];
+    const parts = unixHomeMatch[2].split('/').filter(Boolean);
+    const dirParts = unixPath.endsWith('/') ? parts : parts.slice(0, -1);
+    if (dirParts.length === 0) return '';
+    const [seg1, seg2] = dirParts;
+    if (
+      dirParts.length >= 2 &&
+      (WORKSPACE_CONTAINER_DIRS.has(seg1.toLowerCase()) || !IN_REPO_SUBDIRS.has(seg2.toLowerCase()))
+    ) {
+      return `${homePrefix}/${seg1}/${seg2}`;
+    }
+    return `${homePrefix}/${seg1}`;
+  }
   return '';
 }
 

@@ -32,6 +32,10 @@ generate `report.html`, `report.md`, and `report.json`.
      sentence (e.g., "正在分析最近 30 天会话并生成洞察报告…"). Do NOT mention
      internal model IDs, batch counts, cache counts, or raw script logs unless
      the user explicitly asks for diagnostics.
+   - If the command exits with a non-zero status (e.g., `agy` is missing,
+     unauthenticated, or all AI batches failed), report the error from stderr
+     directly to the user and do NOT present the fallback stats output as a
+     completed AI insights report.
    - Existing per-session facets are cached automatically; subsequent runs only
      extract new sessions incrementally.
    - Respect explicit user overrides:

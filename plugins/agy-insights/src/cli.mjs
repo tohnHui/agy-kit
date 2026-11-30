@@ -292,6 +292,13 @@ export async function executeInsightsCli(argv, deps = {}) {
     });
   }
 
+  const firstExtractionError = report.llmInsights?.extractionErrors?.[0]?.error || '';
+  const llmAllFailed =
+    !options.noLlm &&
+    scanResult.selected.length > 0 &&
+    !report.llmInsights?.sections &&
+    Boolean(firstExtractionError);
+
   emitProgress('[4/4] Writing report.html, report.md, and report.json...');
   fs.mkdirSync(options.outDir, { recursive: true });
   const stamp = formatFileTimestamp(new Date());
@@ -305,7 +312,7 @@ export async function executeInsightsCli(argv, deps = {}) {
   fs.writeFileSync(snapshotHtmlPath, renderedHtml, 'utf8');
   fs.writeFileSync(markdownPath, renderMarkdownReport(report, { htmlPath: snapshotHtmlPath, jsonPath }), 'utf8');
 
-  if (!options.noOpen && !deps.disableOpen) {
+  if (!llmAllFailed && !options.noOpen && !deps.disableOpen) {
     tryOpenReportInBrowser(htmlPath);
   }
 
@@ -321,7 +328,17 @@ export async function executeInsightsCli(argv, deps = {}) {
     sessionsAnalyzed: report.summary.sessionsAnalyzed,
     facetsAnalyzed: report.llmInsights?.facetMetrics?.facetsAnalyzed || 0,
     extractionErrors: report.llmInsights?.extractionErrors?.length || 0,
+    ...(llmAllFailed ? { failed: true, firstError: firstExtractionError } : {}),
   };
+
+  if (llmAllFailed) {
+    process.stderr.write(
+      `[agy-insights] AI analysis failed (${outputSummary.extractionErrors} error(s)); first error: ${firstExtractionError}\n`,
+    );
+    process.stderr.write(
+      `[agy-insights] Verify 'agy' is installed and authenticated, or re-run with --no-llm for offline stats mode.\n`,
+    );
+  }
 
   if (options.json) {
     process.stdout.write(`${JSON.stringify(outputSummary, null, 2)}\n`);
@@ -333,11 +350,13 @@ export async function executeInsightsCli(argv, deps = {}) {
     if (environmentTip) {
       process.stdout.write(`Tip: ${environmentTip}\n`);
     }
-    process.stdout.write(
-      `Analyzed ${outputSummary.sessionsAnalyzed} substantive sessions` +
-        (options.noLlm ? ` in ${elapsedSeconds}s (offline stats mode)\n` : ` (${outputSummary.facetsAnalyzed} facets) in ${elapsedSeconds}s\n`),
-    );
+    if (!llmAllFailed) {
+      process.stdout.write(
+        `Analyzed ${outputSummary.sessionsAnalyzed} substantive sessions` +
+          (options.noLlm ? ` in ${elapsedSeconds}s (offline stats mode)\n` : ` (${outputSummary.facetsAnalyzed} facets) in ${elapsedSeconds}s\n`),
+      );
+    }
   }
 
-  return { exitCode: 0, report, outputSummary };
+  return { exitCode: llmAllFailed ? 1 : 0, report, outputSummary };
 }

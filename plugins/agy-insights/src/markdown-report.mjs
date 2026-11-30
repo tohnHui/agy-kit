@@ -82,13 +82,25 @@ export function renderMarkdownReport(report, paths = {}) {
     lines.push(`**${isEn ? 'Next Horizon' : '下一阶段方向'}**：${glance.next_horizon}`);
     lines.push('');
   } else {
-    lines.push(
-      `> [!NOTE]\n> ${
-        isEn
-          ? 'Generated in offline stats mode (`--no-llm`). Run without `--no-llm` to include AI insights.'
-          : '当前为离线统计模式（`--no-llm`），去掉 `--no-llm` 可启用 AI 深度洞察。'
-      }`,
-    );
+    const firstErr = llm?.extractionErrors?.[0]?.error;
+    if (firstErr) {
+      const cleanErr = String(firstErr).replace(/\r?\n/g, ' ').replace(/`/g, "'").trim();
+      lines.push(
+        `> [!WARNING]\n> ${
+          isEn
+            ? `AI analysis failed; showing local statistics only. First error: \`${cleanErr}\``
+            : `AI 深度分析失败，本次仅展示本地统计数据。首个错误：\`${cleanErr}\``
+        }`,
+      );
+    } else {
+      lines.push(
+        `> [!NOTE]\n> ${
+          isEn
+            ? 'Generated in offline stats mode (`--no-llm`). Run without `--no-llm` to include AI insights.'
+            : '当前为离线统计模式（`--no-llm`），去掉 `--no-llm` 可启用 AI 深度洞察。'
+        }`,
+      );
+    }
     lines.push('');
   }
 

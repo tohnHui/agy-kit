@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseTranscriptJsonl } from './parser.mjs';
 
-const META_CACHE_SCHEMA_VERSION = 3;
+const META_CACHE_SCHEMA_VERSION = 4;
 
 export function getDefaultBrainRoots() {
   const home = os.homedir();

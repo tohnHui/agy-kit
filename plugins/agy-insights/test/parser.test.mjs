@@ -5,6 +5,7 @@ import {
   compactTranscriptExcerptLines,
   estimateEditLineDelta,
   extractCleanUserRequest,
+  inferProjectRootFromPath,
   isReportSelfSession,
   parseTranscriptJsonl,
 } from '../src/parser.mjs';
@@ -116,4 +117,18 @@ test('parseTranscriptJsonl extracts tokens, tools, errors, languages, and projec
 test('isReportSelfSession detects self-referential insights runs', () => {
   assert.equal(isReportSelfSession('运行 agy-insights --estimate-only', []), true);
   assert.equal(isReportSelfSession('修复 Qt 登录按钮对齐问题', ['检查样式']), false);
+});
+
+test('inferProjectRootFromPath separates projects on macOS, Linux, and Windows', () => {
+  assert.equal(inferProjectRootFromPath('/Users/alice/Projects/AppA/src/main.ts'), '/Users/alice/Projects/AppA');
+  assert.equal(inferProjectRootFromPath('/Users/alice/Projects/AppB/src/main.ts'), '/Users/alice/Projects/AppB');
+  assert.equal(inferProjectRootFromPath('/Users/alice/Projects/AppA/README.md'), '/Users/alice/Projects/AppA');
+  assert.equal(inferProjectRootFromPath('/Users/alice/Projects/docs/index.md'), '/Users/alice/Projects/docs');
+  assert.equal(inferProjectRootFromPath('/Users/alice/code/AppB/main.go'), '/Users/alice/code/AppB');
+  assert.equal(inferProjectRootFromPath('/Users/alice/qy/AppC/src/a.ts'), '/Users/alice/qy/AppC');
+  assert.equal(inferProjectRootFromPath('/Users/alice/my-app/src/index.ts'), '/Users/alice/my-app');
+  assert.equal(inferProjectRootFromPath('/Users/alice/my-app/README.md'), '/Users/alice/my-app');
+  assert.equal(inferProjectRootFromPath('/home/bob/work/service-a/cmd/main.go'), '/home/bob/work/service-a');
+  assert.equal(inferProjectRootFromPath('/Users/alice/.zshrc'), '');
+  assert.equal(inferProjectRootFromPath('D:\\_work\\QiYouBooster\\src\\a.cpp'), 'D:\\_work\\QiYouBooster');
 });

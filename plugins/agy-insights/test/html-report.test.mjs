@@ -113,3 +113,34 @@ test('renderMarkdownReport outputs Mermaid chart, Alerts, and AGENTS.md suggesti
   assert.match(md, /构建前结束占用进程/);
   assert.match(md, /report\.html/);
 });
+
+test('renderHtmlReport and renderMarkdownReport show AI failure banner instead of --no-llm when all batches fail', () => {
+  const failedReport = {
+    generatedAt: '2026-11-30T04:00:00Z',
+    reportProfile: 'practical',
+    lang: 'zh-CN',
+    scope: { note: 'Last 30 days' },
+    summary: { sessionsAnalyzed: 3 },
+    breakdowns: { projects: [], tools: [], models: [], languages: [], toolErrorCategories: [] },
+    dailyTimeline: [],
+    hourlyActivity: Array.from({ length: 24 }, (_, hour) => ({ hour, count: 0 })),
+    highFrictionSessions: [],
+    llmInsights: {
+      provider: 'agy-cli',
+      sections: null,
+      atAGlance: null,
+      extractionErrors: [{ sessionId: 's1', error: 'spawn /nonexistent/agy ENOENT' }],
+    },
+  };
+
+  const html = renderHtmlReport(failedReport);
+  assert.match(html, /AI 深度分析失败/);
+  assert.match(html, /spawn \/nonexistent\/agy ENOENT/);
+  assert.doesNotMatch(html, /当前为离线统计模式（--no-llm）/);
+
+  const md = renderMarkdownReport(failedReport);
+  assert.match(md, /> \[!WARNING\]/);
+  assert.match(md, /AI 深度分析失败/);
+  assert.match(md, /spawn \/nonexistent\/agy ENOENT/);
+  assert.doesNotMatch(md, /当前为离线统计模式（`--no-llm`）/);
+});
