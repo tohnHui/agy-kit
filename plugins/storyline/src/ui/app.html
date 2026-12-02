@@ -23,6 +23,7 @@
           <button id="btn-sync-runs" class="btn btn-sm btn-ghost" title="同步运行中会话的最新状态">同步会话</button>
           <button id="btn-backup" class="btn btn-sm btn-ghost" title="导出或导入 JSON 备份">备份</button>
           <button id="btn-refresh" class="btn btn-sm btn-ghost" title="重新从服务端拉取最新状态">刷新</button>
+          <button id="btn-toggle-locale" class="btn btn-sm btn-ghost locale-toggle-btn" title="Switch to English" aria-label="Switch to English">EN</button>
           <button id="btn-new-feature" class="btn btn-sm btn-primary">+ 新建故事线</button>
         </div>
       </header>
@@ -41,7 +42,7 @@
         <select id="compact-feature-select" class="inline-select compact-select"></select>
         <label class="compact-archive-toggle">
           <input id="compact-show-archived" type="checkbox" />
-          <span>含归档</span>
+          <span id="compact-archived-label">含归档</span>
         </label>
       </div>
 
@@ -50,7 +51,7 @@
         <aside id="storyline-rail" class="storyline-rail">
           <div class="rail-header">
             <span class="layer-tag">L1</span>
-            <span class="section-label">功能故事线</span>
+            <span id="rail-section-label" class="section-label">功能故事线</span>
             <button id="btn-toggle-archived" class="btn btn-sm btn-ghost rail-archive-btn" title="显示或隐藏已归档故事线">归档 (0)</button>
           </div>
           <div class="rail-controls">

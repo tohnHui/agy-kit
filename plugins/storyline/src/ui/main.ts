@@ -22,15 +22,13 @@ import {
   isBrowserAuthRequiredError,
   subscribeBoardEvents,
 } from './browserTransport.js';
-
-const STATUS_META: Record<TaskStatus, { label: string; short: string }> = {
-  backlog: { label: 'Backlog 待办', short: 'Backlog' },
-  todo: { label: 'Todo 待启动', short: 'Todo' },
-  in_progress: { label: 'In Progress 进行中', short: 'In Progress' },
-  in_review: { label: 'In Review 待验收', short: 'In Review' },
-  done: { label: 'Done 已完成', short: 'Done' },
-  blocked: { label: 'Blocked 阻塞', short: 'Blocked' },
-};
+import {
+  persistUiLocale,
+  resolveInitialLocale,
+  translateUi,
+  type UiLocale,
+  type UiMessageKey,
+} from './i18n.js';
 
 const MAIN_FLOW_STATUSES: TaskStatus[] = [
   'backlog',
@@ -43,14 +41,9 @@ const MAIN_FLOW_STATUSES: TaskStatus[] = [
 const ALL_STATUSES: TaskStatus[] = [...MAIN_FLOW_STATUSES, 'blocked'];
 const ASSIGNEES: AssigneeKind[] = ['agy', 'codex', 'claude', 'human'];
 const RUN_STATUS_OPTIONS: RunStatus[] = ['queued', 'running', 'completed', 'failed'];
-const RUN_STATUS_LABELS: Record<RunStatus, string> = {
-  queued: '排队中',
-  running: '运行中',
-  completed: '已完成',
-  failed: '失败',
-};
 
 interface UiState {
+  locale: UiLocale;
   snapshot: BoardSnapshot;
   actor: ActorContext | null;
   syncConfig: PublicSyncServerConfig | null;
@@ -72,6 +65,7 @@ interface UiState {
 }
 
 const state: UiState = {
+  locale: resolveInitialLocale(),
   snapshot: { features: [], tasks: [], runs: [] },
   actor: null,
   syncConfig: null,
@@ -91,6 +85,134 @@ const state: UiState = {
   canUpdateContext: false,
   hasAttachedContext: false,
 };
+
+function t(key: UiMessageKey, vars?: Record<string, string | number>): string {
+  return translateUi(state.locale, key, vars);
+}
+
+function getTaskStatusLabel(status: TaskStatus): string {
+  return t(`status.${status}.label` as UiMessageKey);
+}
+
+function getTaskStatusShort(status: TaskStatus): string {
+  return t(`status.${status}.short` as UiMessageKey);
+}
+
+function getRunStatusLabel(status: RunStatus): string {
+  return t(`runStatus.${status}` as UiMessageKey);
+}
+
+function applyStaticShellTranslations(): void {
+  document.documentElement.lang = state.locale === 'zh' ? 'zh-CN' : 'en';
+
+  const toggleRailBtn = document.getElementById('btn-toggle-rail');
+  if (toggleRailBtn) toggleRailBtn.title = t('topbar.toggleRailTitle');
+
+  const syncRunsBtn = document.getElementById('btn-sync-runs');
+  if (syncRunsBtn) {
+    syncRunsBtn.textContent = t('topbar.syncRuns');
+    syncRunsBtn.title = t('topbar.syncRunsTitle');
+  }
+
+  const backupBtn = document.getElementById('btn-backup');
+  if (backupBtn) {
+    backupBtn.textContent = t('topbar.backup');
+    backupBtn.title = t('topbar.backupTitle');
+  }
+
+  const refreshBtn = document.getElementById('btn-refresh');
+  if (refreshBtn) {
+    refreshBtn.textContent = t('topbar.refresh');
+    refreshBtn.title = t('topbar.refreshTitle');
+  }
+
+  const localeBtn = document.getElementById('btn-toggle-locale');
+  if (localeBtn) {
+    const label = t('topbar.localeSwitchLabel');
+    const title = t('topbar.localeSwitchTitle');
+    localeBtn.textContent = label;
+    localeBtn.title = title;
+    localeBtn.setAttribute('aria-label', title);
+  }
+
+  const newFeatureBtn = document.getElementById('btn-new-feature');
+  if (newFeatureBtn) newFeatureBtn.textContent = t('topbar.newStoryline');
+
+  const compactScopeSelect = document.getElementById(
+    'compact-scope-filter',
+  ) as HTMLSelectElement | null;
+  if (compactScopeSelect) {
+    compactScopeSelect.title = t('rail.scopeFilterTitle');
+    const scopeMap: Record<string, UiMessageKey> = {
+      all: 'rail.scopeAll',
+      local: 'rail.scopeLocal',
+      remote: 'rail.scopeRemote',
+    };
+    Array.from(compactScopeSelect.options).forEach((opt) => {
+      const msgKey = scopeMap[opt.value];
+      if (msgKey) opt.textContent = t(msgKey);
+    });
+  }
+
+  const compactReleaseSelect = document.getElementById(
+    'compact-release-filter',
+  ) as HTMLSelectElement | null;
+  if (compactReleaseSelect) {
+    compactReleaseSelect.title = t('rail.releaseFilterTitle');
+    const allOpt = compactReleaseSelect.querySelector<HTMLOptionElement>('option[value=""]');
+    if (allOpt) allOpt.textContent = t('rail.allReleases');
+  }
+
+  const compactArchivedLabel = document.getElementById('compact-archived-label');
+  if (compactArchivedLabel) compactArchivedLabel.textContent = t('rail.compactArchived');
+
+  const railSectionLabel = document.getElementById('rail-section-label');
+  if (railSectionLabel) railSectionLabel.textContent = t('rail.title');
+
+  const archivedBtn = document.getElementById('btn-toggle-archived');
+  if (archivedBtn) {
+    const archivedCount = state.snapshot.features.filter((f) => f.archived).length;
+    archivedBtn.title = t('rail.archivedToggleTitle');
+    archivedBtn.textContent = state.showArchived
+      ? t('rail.hideArchived', { count: archivedCount })
+      : t('rail.showArchived', { count: archivedCount });
+  }
+
+  const railSearch = document.getElementById('rail-search') as HTMLInputElement | null;
+  if (railSearch) railSearch.placeholder = t('rail.searchPlaceholder');
+
+  const railScopeFilter = document.getElementById('rail-scope-filter');
+  if (railScopeFilter) {
+    railScopeFilter.setAttribute('aria-label', t('rail.scopeFilterAria'));
+  }
+  document.querySelectorAll<HTMLButtonElement>('[data-scope-filter]').forEach((btn) => {
+    const val = btn.dataset.scopeFilter;
+    if (val === 'all') btn.textContent = t('rail.scopeAll');
+    else if (val === 'local') btn.textContent = t('rail.scopeLocal');
+    else if (val === 'remote') btn.textContent = t('rail.scopeRemote');
+  });
+
+  const projectSelect = document.getElementById('rail-project-filter') as HTMLSelectElement | null;
+  if (projectSelect) {
+    projectSelect.title = t('rail.projectFilterTitle');
+    const allOpt = projectSelect.querySelector<HTMLOptionElement>('option[value=""]');
+    if (allOpt) allOpt.textContent = t('rail.allProducts');
+  }
+
+  const releaseSelect = document.getElementById('rail-release-filter') as HTMLSelectElement | null;
+  if (releaseSelect) {
+    releaseSelect.title = t('rail.releaseFilterTitle');
+    const allOpt = releaseSelect.querySelector<HTMLOptionElement>('option[value=""]');
+    if (allOpt) allOpt.textContent = t('rail.allReleases');
+  }
+}
+
+function toggleUiLocale(): void {
+  state.locale = state.locale === 'zh' ? 'en' : 'zh';
+  persistUiLocale(state.locale);
+  applyStaticShellTranslations();
+  renderStorylineApp();
+}
 
 let draggingTaskId: string | null = null;
 const runtimeMode = detectRuntimeMode();
@@ -185,12 +307,12 @@ function fallbackCopyWithExecCommand(text: string): boolean {
 function openManualCopyFallbackModal(text: string, label: string): void {
   const dialog = openModalDialog(`
     <h3 class="modal-title">${escapeHtml(label)}</h3>
-    <p style="color:var(--text-2);margin:0 0 8px;">当前沙箱禁止自动写入剪贴板，已为你全选下方内容，直接按 <code>Ctrl+C</code> 复制：</p>
+    <p style="color:var(--text-2);margin:0 0 8px;">${t('manualCopy.hint')}</p>
     <div class="form-field" style="margin-bottom:0;">
       <textarea id="manual-copy-box" readonly style="min-height:84px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;">${escapeHtml(text)}</textarea>
     </div>
     <div class="modal-actions">
-      <button id="m-close" class="btn btn-primary">关闭</button>
+      <button id="m-close" class="btn btn-primary">${escapeHtml(t('common.close'))}</button>
     </div>
   `);
   const box = dialog.querySelector('#manual-copy-box') as HTMLTextAreaElement | null;
@@ -204,7 +326,7 @@ function openManualCopyFallbackModal(text: string, label: string): void {
 async function copyTextToClipboard(
   text: string,
   okMessage: string,
-  fallbackTitle = '手动复制内容',
+  fallbackTitle = t('manualCopy.defaultTitle'),
 ): Promise<void> {
   if (isBrowserMode) {
     try {
@@ -547,11 +669,11 @@ async function invokeStorylineTool(
           result.structuredContent as { error?: { code?: string; message?: string } } | undefined
         )?.error;
         if (errObj?.code === 'VERSION_CONFLICT') {
-          showToastMessage('数据已被其他会话更新，正在自动刷新看板…');
+          showToastMessage(t('toast.versionConflict'));
           await reloadBoardSnapshot();
           return null;
         }
-        showToastMessage(errObj?.message || `调用失败: ${name}`);
+        showToastMessage(errObj?.message || t('toast.callFailed', { name }));
         return null;
       }
       browserAuthRequired = false;
@@ -565,7 +687,7 @@ async function invokeStorylineTool(
         browserConnectionError = null;
         stopBrowserEventSubscription();
         renderStorylineApp();
-        showToastMessage('需要有效的访问令牌 Token');
+        showToastMessage(t('toast.authRequired'));
         if (!browserSessionModalOpen) {
           openBrowserSessionModal('auth_required');
         }
@@ -573,7 +695,7 @@ async function invokeStorylineTool(
       }
       browserConnectionError = err instanceof Error ? err.message : String(err);
       renderStorylineApp();
-      showToastMessage(`请求异常: ${browserConnectionError}`);
+      showToastMessage(t('toast.requestError', { error: browserConnectionError }));
       return null;
     }
   }
@@ -586,18 +708,20 @@ async function invokeStorylineTool(
         result.structuredContent as { error?: { code?: string } } | undefined
       )?.error?.code;
       if (errCode === 'VERSION_CONFLICT') {
-        showToastMessage('数据已被其他会话更新，正在自动刷新看板…');
+        showToastMessage(t('toast.versionConflict'));
         await reloadBoardSnapshot();
         return null;
       }
-      showToastMessage(`调用失败: ${name}`);
+      showToastMessage(t('toast.callFailed', { name }));
       return null;
     }
     const structured = (result.structuredContent ?? null) as Record<string, unknown> | null;
     if (structured) applyServerPayload(structured);
     return structured;
   } catch (err) {
-    showToastMessage(`工具异常: ${err instanceof Error ? err.message : String(err)}`);
+    showToastMessage(
+      t('toast.toolError', { error: err instanceof Error ? err.message : String(err) }),
+    );
     return null;
   }
 }
@@ -613,13 +737,18 @@ async function triggerRunsStatusSync(): Promise<void> {
     | undefined;
   if (!report) return;
   if (!report.available) {
-    showToastMessage(report.reason || '当前宿主未提供本地会话状态接口');
+    showToastMessage(report.reason || t('toast.syncRunsUnavailable'));
     return;
   }
   if (report.checked === 0) {
-    showToastMessage('当前没有 running 状态的会话需要同步');
+    showToastMessage(t('toast.syncRunsNone'));
   } else {
-    showToastMessage(`已检查 ${report.checked} 个会话，自动完成 ${report.updated} 个`);
+    showToastMessage(
+      t('toast.syncRunsResult', {
+        checked: report.checked ?? 0,
+        updated: report.updated ?? 0,
+      }),
+    );
   }
 }
 
@@ -649,7 +778,7 @@ function openConfirmDangerModal(options: {
     <h3 class="modal-title">${escapeHtml(options.title)}</h3>
     <p style="color:var(--text-2);margin:0 0 12px;">${options.bodyHtml}</p>
     <div class="modal-actions">
-      <button id="m-cancel" class="btn btn-ghost">取消</button>
+      <button id="m-cancel" class="btn btn-ghost">${escapeHtml(t('common.cancel'))}</button>
       <button id="m-confirm" class="btn btn-primary" style="background:var(--danger);border-color:var(--danger);">${escapeHtml(options.confirmLabel)}</button>
     </div>
   `);
@@ -677,60 +806,60 @@ function openFeatureEditorModal(existing?: FeatureRecord): void {
       ? ''
       : `
       <div class="form-field">
-        <label>存储范围</label>
+        <label>${escapeHtml(t('featureModal.scopeLabel'))}</label>
         <div class="scope-choice-group">
           <label class="scope-choice-option">
             <input type="radio" name="f-scope" value="local" ${defaultScope === 'local' ? 'checked' : ''} />
             <span>
-              <span class="scope-choice-title">本地私有</span>
-              <span class="scope-choice-desc">仅保存在本机，随时可发布到共享</span>
+              <span class="scope-choice-title">${escapeHtml(t('featureModal.scopeLocalTitle'))}</span>
+              <span class="scope-choice-desc">${escapeHtml(t('featureModal.scopeLocalDesc'))}</span>
             </span>
           </label>
           <label class="scope-choice-option ${canUseRemote ? '' : 'disabled'}">
             <input type="radio" name="f-scope" value="remote" ${defaultScope === 'remote' ? 'checked' : ''} ${canUseRemote ? '' : 'disabled'} />
             <span>
-              <span class="scope-choice-title">团队共享</span>
-              <span class="scope-choice-desc">同步至远端共享服务器</span>
+              <span class="scope-choice-title">${escapeHtml(t('featureModal.scopeRemoteTitle'))}</span>
+              <span class="scope-choice-desc">${escapeHtml(t('featureModal.scopeRemoteDesc'))}</span>
             </span>
           </label>
         </div>
         ${
           canUseRemote
             ? ''
-            : `<div class="scope-hint">未连接共享服务器，暂不可直接创建共享故事线（可先在顶部「同步设置」中配置）。</div>`
+            : `<div class="scope-hint">${escapeHtml(t('featureModal.scopeOfflineHint'))}</div>`
         }
       </div>
     `;
 
   const dialog = openModalDialog(`
-    <h3 class="modal-title">${isEdit ? '编辑故事线档案 (L1)' : '新建功能故事线 (L1)'}</h3>
+    <h3 class="modal-title">${escapeHtml(isEdit ? t('featureModal.editTitle') : t('featureModal.createTitle'))}</h3>
     ${scopeSelectorHtml}
     <div class="form-field">
-      <label>功能名称</label>
-      <input id="f-title" placeholder="例如：订单退款与风控校验" value="${escapeHtml(existing?.title ?? '')}" />
+      <label>${escapeHtml(t('featureModal.titleLabel'))}</label>
+      <input id="f-title" placeholder="${escapeHtml(t('featureModal.titlePlaceholder'))}" value="${escapeHtml(existing?.title ?? '')}" />
     </div>
     <div class="form-field">
-      <label>产品 / 项目（可选）</label>
-      <input id="f-project" list="project-suggestions" placeholder="例如：web-app / cli-tool" value="${escapeHtml(existing?.project ?? state.projectFilter)}" />
+      <label>${escapeHtml(t('featureModal.projectLabel'))}</label>
+      <input id="f-project" list="project-suggestions" placeholder="${escapeHtml(t('featureModal.projectPlaceholder'))}" value="${escapeHtml(existing?.project ?? state.projectFilter)}" />
       <datalist id="project-suggestions">${projectDatalist}</datalist>
     </div>
     <div class="form-field">
-      <label>当前规格说明 (Spec)</label>
-      <textarea id="f-spec" placeholder="一句话说清核心目标与边界...">${escapeHtml(existing?.spec ?? '')}</textarea>
+      <label>${escapeHtml(t('featureModal.specLabel'))}</label>
+      <textarea id="f-spec" placeholder="${escapeHtml(t('featureModal.specPlaceholder'))}">${escapeHtml(existing?.spec ?? '')}</textarea>
     </div>
     <div class="form-field">
-      <label>关键设计决策（每行一条，后续迭代自动注入）</label>
+      <label>${escapeHtml(t('featureModal.decisionsLabel'))}</label>
       <textarea id="f-decisions">${escapeHtml((existing?.decisions ?? []).join('\n'))}</textarea>
     </div>
     <div class="form-field">
-      <label>核心文件清单（每行一个路径）</label>
+      <label>${escapeHtml(t('featureModal.keyFilesLabel'))}</label>
       <textarea id="f-files">${escapeHtml((existing?.keyFiles ?? []).join('\n'))}</textarea>
     </div>
     <div class="modal-actions" style="justify-content:${isEdit ? 'space-between' : 'flex-end'};">
-      ${isEdit ? `<button id="m-delete-feature" class="btn btn-danger">删除故事线</button>` : ''}
+      ${isEdit ? `<button id="m-delete-feature" class="btn btn-danger">${escapeHtml(t('featureModal.deleteBtn'))}</button>` : ''}
       <div style="display:flex;gap:8px;">
-        <button id="m-cancel" class="btn btn-ghost">取消</button>
-        <button id="m-save" class="btn btn-primary">保存</button>
+        <button id="m-cancel" class="btn btn-ghost">${escapeHtml(t('common.cancel'))}</button>
+        <button id="m-save" class="btn btn-primary">${escapeHtml(t('common.save'))}</button>
       </div>
     </div>
   `);
@@ -744,7 +873,7 @@ function openFeatureEditorModal(existing?: FeatureRecord): void {
   dialog.querySelector('#m-save')?.addEventListener('click', async () => {
     const title = (dialog.querySelector('#f-title') as HTMLInputElement).value.trim();
     if (!title) {
-      showToastMessage('请填写功能名称');
+      showToastMessage(t('featureModal.toastTitleRequired'));
       return;
     }
     const project = (dialog.querySelector('#f-project') as HTMLInputElement).value.trim();
@@ -773,7 +902,7 @@ function openFeatureEditorModal(existing?: FeatureRecord): void {
         keyFiles,
         expectedVersion: existing.version,
       });
-      if (res) showToastMessage('已更新故事线档案');
+      if (res) showToastMessage(t('featureModal.toastUpdated'));
     } else {
       const res = await invokeStorylineTool('create_feature', {
         title,
@@ -794,10 +923,10 @@ function openFeatureEditorModal(existing?: FeatureRecord): void {
         }
         showToastMessage(
           isBrowserMode
-            ? '已新建故事线'
+            ? t('featureModal.toastCreated')
             : scope === 'remote'
-              ? '已新建团队共享故事线'
-              : '已新建本地私有故事线',
+              ? t('featureModal.toastCreatedRemote')
+              : t('featureModal.toastCreatedLocal'),
         );
       }
     }
@@ -807,14 +936,17 @@ function openFeatureEditorModal(existing?: FeatureRecord): void {
 function openPublishFeatureConfirmModal(feature: FeatureRecord): void {
   const taskCount = state.snapshot.tasks.filter((t) => t.featureId === feature.id).length;
   const runCount = state.snapshot.runs.filter((r) => r.featureId === feature.id).length;
+  const bodyHtml = t('publishModal.body', {
+    title: `<strong>${escapeHtml(feature.title)}</strong>`,
+    taskCount: `<strong>${taskCount}</strong>`,
+    runCount: `<strong>${runCount}</strong>`,
+  });
   const dialog = openModalDialog(`
-    <h3 class="modal-title">发布故事线到团队共享？</h3>
-    <p style="color:var(--text-2);margin:0 0 12px;">
-      将把本地故事线 <strong>${escapeHtml(feature.title)}</strong> 及其下 <strong>${taskCount}</strong> 个迭代任务与 <strong>${runCount}</strong> 条会话记录上传到远端共享服务器，并移除本地私有副本。
-    </p>
+    <h3 class="modal-title">${escapeHtml(t('publishModal.title'))}</h3>
+    <p style="color:var(--text-2);margin:0 0 12px;">${bodyHtml}</p>
     <div class="modal-actions">
-      <button id="m-cancel" class="btn btn-ghost">取消</button>
-      <button id="m-publish" class="btn btn-primary">确认发布</button>
+      <button id="m-cancel" class="btn btn-ghost">${escapeHtml(t('common.cancel'))}</button>
+      <button id="m-publish" class="btn btn-primary">${escapeHtml(t('publishModal.confirm'))}</button>
     </div>
   `);
   dialog.querySelector('#m-cancel')?.addEventListener('click', closeModalDialog);
@@ -822,7 +954,7 @@ function openPublishFeatureConfirmModal(feature: FeatureRecord): void {
     const publishBtn = dialog.querySelector('#m-publish') as HTMLButtonElement | null;
     if (publishBtn) {
       publishBtn.disabled = true;
-      publishBtn.textContent = '发布中…';
+      publishBtn.textContent = t('publishModal.publishing');
     }
     const res = await invokeStorylineTool('publish_feature_to_remote', {
       featureId: feature.id,
@@ -838,7 +970,7 @@ function openPublishFeatureConfirmModal(feature: FeatureRecord): void {
         state.selectedTaskId = null;
       }
       renderStorylineApp();
-      showToastMessage(`已发布到团队共享：${feature.title}`);
+      showToastMessage(t('publishModal.toastPublished', { title: feature.title }));
     }
   });
 }
@@ -849,45 +981,45 @@ function openBrowserSessionModal(reason: 'manual' | 'auth_required' = 'manual'):
   const hasSavedToken = Boolean(session.token);
   const needAuthNotice = reason === 'auth_required' || browserAuthRequired;
   const statusBannerHtml = needAuthNotice
-    ? `<div class="sync-test-result error">此同步服务器开启了访问验证，请输入有效的访问令牌 Token 后保存。</div>`
+    ? `<div class="sync-test-result error">${escapeHtml(t('browserSessionModal.bannerAuthRequired'))}</div>`
     : browserServerAuthRequired
-      ? `<div class="sync-test-result ok">已连接到同步服务器（服务端已开启 Token 鉴权）。</div>`
-      : `<div class="sync-test-result">当前服务地址：${escapeHtml(window.location.origin)}（服务端未开启鉴权）</div>`;
+      ? `<div class="sync-test-result ok">${escapeHtml(t('browserSessionModal.bannerAuthOk'))}</div>`
+      : `<div class="sync-test-result">${escapeHtml(t('browserSessionModal.bannerNoAuth', { origin: window.location.origin }))}</div>`;
 
   browserSessionModalOpen = true;
   const dialog = openModalDialog(`
-    <h3 class="modal-title">连接与身份设置</h3>
+    <h3 class="modal-title">${escapeHtml(t('browserSessionModal.title'))}</h3>
     ${statusBannerHtml}
     <div class="form-field">
-      <label>访问令牌 Token${browserServerAuthRequired || needAuthNotice ? '（必填）' : '（可选）'}</label>
+      <label>${escapeHtml(browserServerAuthRequired || needAuthNotice ? t('browserSessionModal.tokenRequired') : t('browserSessionModal.tokenOptional'))}</label>
       <input
         id="web-token"
         type="password"
         autocomplete="off"
-        placeholder="${hasSavedToken ? '已保存（留空保持不变）' : '若服务端开启鉴权，请填写 Bearer Token'}"
+        placeholder="${escapeHtml(hasSavedToken ? t('browserSessionModal.tokenPlaceholderSaved') : t('browserSessionModal.tokenPlaceholderNew'))}"
       />
       ${
         hasSavedToken
           ? `<label class="sync-inline-check">
                <input id="web-clear-token" type="checkbox" />
-               <span>清除已保存的 Token</span>
+               <span>${escapeHtml(t('browserSessionModal.clearToken'))}</span>
              </label>`
           : ''
       }
     </div>
     <div class="sync-form-row">
       <div class="form-field">
-        <label>协作昵称</label>
-        <input id="web-display-name" placeholder="例如：Alice" value="${escapeHtml(session.displayName)}" />
+        <label>${escapeHtml(t('browserSessionModal.displayName'))}</label>
+        <input id="web-display-name" placeholder="${escapeHtml(t('browserSessionModal.displayNamePlaceholder'))}" value="${escapeHtml(session.displayName)}" />
       </div>
       <div class="form-field">
-        <label>用户 ID（可选）</label>
-        <input id="web-user-id" placeholder="留空自动使用昵称或设备 ID" value="${escapeHtml(session.userId)}" />
+        <label>${escapeHtml(t('browserSessionModal.userId'))}</label>
+        <input id="web-user-id" placeholder="${escapeHtml(t('browserSessionModal.userIdPlaceholder'))}" value="${escapeHtml(session.userId)}" />
       </div>
     </div>
     <div class="modal-actions">
-      <button id="m-cancel" type="button" class="btn btn-ghost">取消</button>
-      <button id="m-web-save" type="button" class="btn btn-primary">保存并连接</button>
+      <button id="m-cancel" type="button" class="btn btn-ghost">${escapeHtml(t('common.cancel'))}</button>
+      <button id="m-web-save" type="button" class="btn btn-primary">${escapeHtml(t('browserSessionModal.saveBtn'))}</button>
     </div>
   `);
 
@@ -915,7 +1047,7 @@ function openBrowserSessionModal(reason: 'manual' | 'auth_required' = 'manual'):
     const nextUserId = userIdInput.value.trim();
 
     saveBtn.disabled = true;
-    saveBtn.textContent = '连接中…';
+    saveBtn.textContent = t('browserSessionModal.connecting');
     try {
       browserClient.setSessionConfig({
         token: nextToken,
@@ -927,11 +1059,11 @@ function openBrowserSessionModal(reason: 'manual' | 'auth_required' = 'manual'):
       await reloadBoardSnapshot();
       if (!browserAuthRequired && !browserConnectionError) {
         restartBrowserEventSubscription();
-        showToastMessage('已保存连接与身份设置');
+        showToastMessage(t('browserSessionModal.toastSaved'));
       }
     } finally {
       saveBtn.disabled = false;
-      saveBtn.textContent = '保存并连接';
+      saveBtn.textContent = t('browserSessionModal.saveBtn');
     }
   };
 
@@ -963,48 +1095,48 @@ async function openSyncSettingsModal(): Promise<void> {
   const userId = cfg?.userId ?? '';
 
   const dialog = openModalDialog(`
-    <h3 class="modal-title">同步设置</h3>
+    <h3 class="modal-title">${escapeHtml(t('syncModal.title'))}</h3>
     <label class="sync-toggle-row">
-      <span style="font-weight:600;">启用远端共享服务器</span>
+      <span style="font-weight:600;">${escapeHtml(t('syncModal.enableLabel'))}</span>
       <input id="sync-enabled" type="checkbox" ${enabled ? 'checked' : ''} />
     </label>
     <div class="form-field">
-      <label>服务器地址</label>
+      <label>${escapeHtml(t('syncModal.serverUrl'))}</label>
       <input id="sync-server-url" placeholder="http://127.0.0.1:8787" value="${escapeHtml(serverUrl)}" />
     </div>
     <div class="form-field">
-      <label>访问令牌 Token</label>
+      <label>${escapeHtml(t('syncModal.token'))}</label>
       <input
         id="sync-token"
         type="password"
         autocomplete="off"
-        placeholder="${hasToken ? '已保存（留空保持不变）' : '可选，若服务端开启鉴权请填写 Bearer Token'}"
+        placeholder="${escapeHtml(hasToken ? t('browserSessionModal.tokenPlaceholderSaved') : t('syncModal.tokenPlaceholderNew'))}"
       />
       ${
         hasToken
           ? `<label class="sync-inline-check">
                <input id="sync-clear-token" type="checkbox" />
-               <span>清除已保存的 Token</span>
+               <span>${escapeHtml(t('browserSessionModal.clearToken'))}</span>
              </label>`
           : ''
       }
     </div>
     <div class="sync-form-row">
       <div class="form-field">
-        <label>协作显示名</label>
+        <label>${escapeHtml(t('syncModal.displayName'))}</label>
         <input id="sync-display-name" placeholder="${escapeHtml(state.actor?.displayName || 'alice')}" value="${escapeHtml(displayName)}" />
       </div>
       <div class="form-field">
-        <label>用户 ID（可选）</label>
-        <input id="sync-user-id" placeholder="${escapeHtml(state.actor?.userId || '留空自动使用本机账号')}" value="${escapeHtml(userId)}" />
+        <label>${escapeHtml(t('browserSessionModal.userId'))}</label>
+        <input id="sync-user-id" placeholder="${escapeHtml(state.actor?.userId || t('syncModal.userIdFallbackPlaceholder'))}" value="${escapeHtml(userId)}" />
       </div>
     </div>
     <div id="sync-test-result" class="sync-test-result hidden"></div>
     <div class="modal-actions" style="justify-content:space-between;">
-      <button id="m-sync-test" type="button" class="btn">测试连接</button>
+      <button id="m-sync-test" type="button" class="btn">${escapeHtml(t('syncModal.testBtn'))}</button>
       <div style="display:flex;gap:8px;">
-        <button id="m-cancel" type="button" class="btn btn-ghost">取消</button>
-        <button id="m-sync-save" type="button" class="btn btn-primary">保存并同步</button>
+        <button id="m-cancel" type="button" class="btn btn-ghost">${escapeHtml(t('common.cancel'))}</button>
+        <button id="m-sync-save" type="button" class="btn btn-primary">${escapeHtml(t('syncModal.saveBtn'))}</button>
       </div>
     </div>
   `);
@@ -1041,12 +1173,12 @@ async function openSyncSettingsModal(): Promise<void> {
     const urlVal = serverUrlInput.value.trim();
     const tokenVal = tokenInput.value.trim();
     if (!urlVal) {
-      setTestResult('error', '请先填写服务器地址');
+      setTestResult('error', t('syncModal.testUrlRequired'));
       return;
     }
     testBtn.disabled = true;
-    testBtn.textContent = '测试中…';
-    setTestResult('info', '正在测试连接…');
+    testBtn.textContent = t('syncModal.testing');
+    setTestResult('info', t('syncModal.testInProgress'));
     try {
       const payload: Record<string, unknown> = { serverUrl: urlVal };
       if (tokenVal) {
@@ -1054,15 +1186,20 @@ async function openSyncSettingsModal(): Promise<void> {
       }
       const res = await invokeStorylineTool('test_sync_connection', payload);
       if (res && res.ok === true) {
-        const authHint = res.authRequired ? '（已通过 Token 鉴权）' : '（服务端未开启鉴权）';
-        setTestResult('ok', `连接成功 ${authHint}`);
+        const authHint = res.authRequired
+          ? t('syncModal.testAuthVerified')
+          : t('syncModal.testNoAuth');
+        setTestResult('ok', t('syncModal.testSuccess', { hint: authHint }));
       } else {
-        const errMsg = typeof res?.error === 'string' && res.error ? res.error : '无法连接服务器';
-        setTestResult('error', `连接失败：${errMsg}`);
+        const errMsg =
+          typeof res?.error === 'string' && res.error
+            ? res.error
+            : t('syncModal.testFallbackError');
+        setTestResult('error', t('syncModal.testFailed', { error: errMsg }));
       }
     } finally {
       testBtn.disabled = false;
-      testBtn.textContent = '测试连接';
+      testBtn.textContent = t('syncModal.testBtn');
     }
   });
 
@@ -1075,12 +1212,12 @@ async function openSyncSettingsModal(): Promise<void> {
     const nextUserId = userIdInput.value.trim();
 
     if (nextEnabled && !nextServerUrl) {
-      setTestResult('error', '启用远端共享服务器时请填写服务器地址');
+      setTestResult('error', t('syncModal.saveUrlRequired'));
       return;
     }
 
     saveBtn.disabled = true;
-    saveBtn.textContent = '保存中…';
+    saveBtn.textContent = t('syncModal.saving');
     try {
       const updatePayload: Record<string, unknown> = {
         enabled: nextEnabled,
@@ -1098,15 +1235,15 @@ async function openSyncSettingsModal(): Promise<void> {
       await reloadBoardSnapshot();
       closeModalDialog();
       if (!nextEnabled) {
-        showToastMessage('已切换为仅本地模式');
+        showToastMessage(t('syncModal.toastLocalMode'));
       } else if (isRemoteConnected()) {
-        showToastMessage('已保存同步设置并完成同步');
+        showToastMessage(t('syncModal.toastSynced'));
       } else {
-        showToastMessage('已保存同步设置，但远端服务器暂不可达');
+        showToastMessage(t('syncModal.toastSavedOffline'));
       }
     } finally {
       saveBtn.disabled = false;
-      saveBtn.textContent = '保存并同步';
+      saveBtn.textContent = t('syncModal.saveBtn');
     }
   });
 }
@@ -1115,16 +1252,20 @@ function openDeleteFeatureConfirmModal(feature: FeatureRecord): void {
   const taskCount = state.snapshot.tasks.filter((t) => t.featureId === feature.id).length;
   const runCount = state.snapshot.runs.filter((r) => r.featureId === feature.id).length;
   openConfirmDangerModal({
-    title: '确认删除这条故事线？',
-    bodyHtml: `将永久删除 <strong>${escapeHtml(feature.title)}</strong>，连同其下 <strong>${taskCount}</strong> 个迭代任务与 <strong>${runCount}</strong> 条关联会话记录。此操作不可撤销（建议先用顶部「备份」导出 JSON）。`,
-    confirmLabel: '确认删除',
+    title: t('deleteFeatureModal.title'),
+    bodyHtml: t('deleteFeatureModal.body', {
+      title: `<strong>${escapeHtml(feature.title)}</strong>`,
+      taskCount: `<strong>${taskCount}</strong>`,
+      runCount: `<strong>${runCount}</strong>`,
+    }),
+    confirmLabel: t('common.confirmDelete'),
     onConfirm: async () => {
       if (state.selectedFeatureId === feature.id) {
         state.selectedFeatureId = null;
         state.selectedTaskId = null;
       }
       await invokeStorylineTool('delete_feature', { featureId: feature.id });
-      showToastMessage(`已删除故事线：${feature.title}`);
+      showToastMessage(t('deleteFeatureModal.toastDeleted', { title: feature.title }));
     },
   });
 }
@@ -1140,7 +1281,7 @@ function openTaskEditorModal(
 
   const statusOptions = ALL_STATUSES.map(
     (s) =>
-      `<option value="${s}" ${s === selectedStatus ? 'selected' : ''}>${STATUS_META[s].label}</option>`,
+      `<option value="${s}" ${s === selectedStatus ? 'selected' : ''}>${escapeHtml(getTaskStatusLabel(s))}</option>`,
   ).join('');
   const assigneeOptions = ASSIGNEES.map(
     (a) => `<option value="${a}" ${a === selectedAssignee ? 'selected' : ''}>${a}</option>`,
@@ -1149,36 +1290,40 @@ function openTaskEditorModal(
     .map((r) => `<option value="${escapeHtml(r)}"></option>`)
     .join('');
 
+  const modalTitle = isEdit
+    ? t('taskModal.editTitle', { id: existing!.id })
+    : t('taskModal.createTitle', { featureTitle: feature.title });
+
   const dialog = openModalDialog(`
-    <h3 class="modal-title">${isEdit ? `编辑迭代任务 (L2) · ${escapeHtml(existing!.id)}` : `新建迭代任务 (L2) · ${escapeHtml(feature.title)}`}</h3>
+    <h3 class="modal-title">${escapeHtml(modalTitle)}</h3>
     <div class="form-field">
-      <label>迭代标题</label>
-      <input id="t-title" placeholder="例如：v2 支持按状态筛选导出" value="${escapeHtml(existing?.title ?? '')}" />
+      <label>${escapeHtml(t('taskModal.titleLabel'))}</label>
+      <input id="t-title" placeholder="${escapeHtml(t('taskModal.titlePlaceholder'))}" value="${escapeHtml(existing?.title ?? '')}" />
     </div>
     <div class="form-field">
-      <label>需求描述</label>
-      <textarea id="t-desc" placeholder="本次迭代具体目标与验收标准...">${escapeHtml(existing?.description ?? '')}</textarea>
+      <label>${escapeHtml(t('taskModal.descLabel'))}</label>
+      <textarea id="t-desc" placeholder="${escapeHtml(t('taskModal.descPlaceholder'))}">${escapeHtml(existing?.description ?? '')}</textarea>
     </div>
     <div class="form-field">
-      <label>放入列</label>
+      <label>${escapeHtml(t('taskModal.statusLabel'))}</label>
       <select id="t-status">${statusOptions}</select>
     </div>
     <div class="form-field">
-      <label>指派对象</label>
+      <label>${escapeHtml(t('taskModal.assigneeLabel'))}</label>
       <select id="t-assignee">${assigneeOptions}</select>
     </div>
     <div class="form-field">
-      <label>负责人（可选）</label>
-      <input id="t-owner" placeholder="例如：${escapeHtml(state.actor?.displayName || 'alice')}（留空不指定）" value="${escapeHtml(existing?.owner ?? '')}" />
+      <label>${escapeHtml(t('taskModal.ownerLabel'))}</label>
+      <input id="t-owner" placeholder="${escapeHtml(t('taskModal.ownerPlaceholder', { name: state.actor?.displayName || 'alice' }))}" value="${escapeHtml(existing?.owner ?? '')}" />
     </div>
     <div class="form-field">
-      <label>版本（可选）</label>
-      <input id="t-release" list="release-suggestions" placeholder="可选，如 v7.1.0" value="${escapeHtml(existing?.release ?? state.releaseFilter)}" />
+      <label>${escapeHtml(t('taskModal.releaseLabel'))}</label>
+      <input id="t-release" list="release-suggestions" placeholder="${escapeHtml(t('drawer.releasePlaceholder'))}" value="${escapeHtml(existing?.release ?? state.releaseFilter)}" />
       <datalist id="release-suggestions">${releaseDatalist}</datalist>
     </div>
     <div class="modal-actions">
-      <button id="m-cancel" class="btn btn-ghost">取消</button>
-      <button id="m-save" class="btn btn-primary">${isEdit ? '保存修改' : '创建任务'}</button>
+      <button id="m-cancel" class="btn btn-ghost">${escapeHtml(t('common.cancel'))}</button>
+      <button id="m-save" class="btn btn-primary">${escapeHtml(isEdit ? t('taskModal.saveEdit') : t('taskModal.createBtn'))}</button>
     </div>
   `);
 
@@ -1186,7 +1331,7 @@ function openTaskEditorModal(
   dialog.querySelector('#m-save')?.addEventListener('click', async () => {
     const title = (dialog.querySelector('#t-title') as HTMLInputElement).value.trim();
     if (!title) {
-      showToastMessage('请填写迭代标题');
+      showToastMessage(t('taskModal.toastTitleRequired'));
       return;
     }
     const description = (dialog.querySelector('#t-desc') as HTMLTextAreaElement).value;
@@ -1207,7 +1352,7 @@ function openTaskEditorModal(
         release,
         expectedVersion: existing.version,
       });
-      if (res) showToastMessage('已更新迭代任务');
+      if (res) showToastMessage(t('taskModal.toastUpdated'));
     } else {
       const res = await invokeStorylineTool('create_task', {
         featureId: feature.id,
@@ -1218,7 +1363,7 @@ function openTaskEditorModal(
         owner,
         release,
       });
-      if (res) showToastMessage('已创建迭代任务');
+      if (res) showToastMessage(t('taskModal.toastCreated'));
     }
   });
 }
@@ -1230,34 +1375,38 @@ function openRecordSummaryModal(
 ): void {
   const statusOptions = ALL_STATUSES.map(
     (s) =>
-      `<option value="${s}" ${s === presetStatus ? 'selected' : ''}>${STATUS_META[s].label}</option>`,
+      `<option value="${s}" ${s === presetStatus ? 'selected' : ''}>${escapeHtml(getTaskStatusLabel(s))}</option>`,
   ).join('');
 
+  const heading = isTransitionPrompt
+    ? t('summaryModal.transitionTitle', { status: getTaskStatusShort(presetStatus) })
+    : t('summaryModal.manualTitle', { title: task.title });
+
   const dialog = openModalDialog(`
-    <h3 class="modal-title">${isTransitionPrompt ? `进入「${STATUS_META[presetStatus].short}」· 沉淀本次迭代摘要` : `记录迭代摘要 · ${escapeHtml(task.title)}`}</h3>
+    <h3 class="modal-title">${escapeHtml(heading)}</h3>
     <div class="form-field">
-      <label>本次改动摘要（将自动注入下次迭代的 Context Pack）</label>
-      <textarea id="s-summary" placeholder="改了什么逻辑、验证结果、注意事项...">${escapeHtml(task.summary)}</textarea>
+      <label>${escapeHtml(t('summaryModal.summaryLabel'))}</label>
+      <textarea id="s-summary" placeholder="${escapeHtml(t('summaryModal.summaryPlaceholder'))}">${escapeHtml(task.summary)}</textarea>
     </div>
     <div class="form-field">
-      <label>关联 Git Commit（可选）</label>
-      <input id="s-commit" placeholder="例如：9f3c2a1" value="${escapeHtml(task.commitHash)}" />
+      <label>${escapeHtml(t('summaryModal.commitLabel'))}</label>
+      <input id="s-commit" placeholder="${escapeHtml(t('summaryModal.commitPlaceholder'))}" value="${escapeHtml(task.commitHash)}" />
     </div>
     <div class="form-field">
-      <label>追加新设计决策到 Storyline（每行一条，可选）</label>
-      <textarea id="s-decisions" placeholder="例如：退款幂等键必须使用 orderId + attemptNo"></textarea>
+      <label>${escapeHtml(t('summaryModal.decisionsLabel'))}</label>
+      <textarea id="s-decisions" placeholder="${escapeHtml(t('summaryModal.decisionsPlaceholder'))}"></textarea>
     </div>
     <div class="form-field">
-      <label>追加核心文件到 Storyline（每行一个，可选）</label>
+      <label>${escapeHtml(t('summaryModal.keyFilesLabel'))}</label>
       <textarea id="s-files" placeholder="src/orders/refund.ts"></textarea>
     </div>
     <div class="form-field">
-      <label>任务状态</label>
+      <label>${escapeHtml(t('summaryModal.statusLabel'))}</label>
       <select id="s-status">${statusOptions}</select>
     </div>
     <div class="modal-actions">
-      <button id="m-cancel" class="btn btn-ghost">${isTransitionPrompt ? '跳过，仅移动' : '取消'}</button>
-      <button id="m-save" class="btn btn-primary">保存摘要</button>
+      <button id="m-cancel" class="btn btn-ghost">${escapeHtml(isTransitionPrompt ? t('summaryModal.skipMoveOnly') : t('common.cancel'))}</button>
+      <button id="m-save" class="btn btn-primary">${escapeHtml(t('summaryModal.saveBtn'))}</button>
     </div>
   `);
 
@@ -1265,7 +1414,7 @@ function openRecordSummaryModal(
   dialog.querySelector('#m-save')?.addEventListener('click', async () => {
     const summary = (dialog.querySelector('#s-summary') as HTMLTextAreaElement).value.trim();
     if (!summary) {
-      showToastMessage('请填写本次改动摘要');
+      showToastMessage(t('summaryModal.toastSummaryRequired'));
       return;
     }
     const commitHash = (dialog.querySelector('#s-commit') as HTMLInputElement).value.trim();
@@ -1286,7 +1435,7 @@ function openRecordSummaryModal(
       nextStatus,
       expectedVersion: task.version,
     });
-    if (res) showToastMessage('已沉淀迭代摘要');
+    if (res) showToastMessage(t('summaryModal.toastSaved'));
   });
 }
 
@@ -1297,17 +1446,17 @@ function buildAiPrecipitationPrompt(
   extraHint = '',
 ): string {
   return [
-    `请帮我把本次迭代结果自动沉淀到 Storyline：`,
+    t('aiPrecipitate.promptIntro'),
     `- Storyline: ${feature.title} (\`${feature.id}\`)`,
     `- Task: ${task.title} (\`${task.id}\`)`,
-    `- 目标状态: \`${nextStatus}\``,
-    extraHint ? `- 补充关注点: ${extraHint}` : '',
+    t('aiPrecipitate.promptTargetStatus', { status: nextStatus }),
+    extraHint ? t('aiPrecipitate.promptExtraHint', { hint: extraHint }) : '',
     '',
-    `请结合当前对话上下文以及本地 Git 变更（如 \`git status\` / \`git log -1\`），自动提炼并调用 \`storyline_storyline\` 的 \`record_iteration_summary\` 写回：`,
-    `1. \`summary\`：精炼改动摘要（改了什么、验证结果、后续迭代注意事项）`,
-    `2. \`commitHash\`：关联提交哈希（如有）`,
-    `3. \`newDecisions\` / \`newKeyFiles\`：值得长期保留的新设计决策与核心文件（如有）`,
-    `4. \`nextStatus\`：设为 \`${nextStatus}\``,
+    t('aiPrecipitate.promptInstruction'),
+    t('aiPrecipitate.promptStep1'),
+    t('aiPrecipitate.promptStep2'),
+    t('aiPrecipitate.promptStep3'),
+    t('aiPrecipitate.promptStep4', { status: nextStatus }),
   ]
     .filter(Boolean)
     .join('\n');
@@ -1320,7 +1469,7 @@ async function sendAiPrecipitationRequest(
   extraHint = '',
 ): Promise<void> {
   if (!app || !state.canSendMessage) {
-    showToastMessage('当前为 Global 全页，请在右侧 Aux Pane 使用或复制指令');
+    showToastMessage(t('aiPrecipitate.toastNoSend'));
     return;
   }
   const prompt = buildAiPrecipitationPrompt(feature, task, nextStatus, extraHint);
@@ -1330,12 +1479,16 @@ async function sendAiPrecipitationRequest(
       content: [{ type: 'text', text: prompt }],
     });
     if (result.isError) {
-      showToastMessage('宿主拒绝发送自动沉淀指令');
+      showToastMessage(t('aiPrecipitate.toastRejected'));
       return;
     }
-    showToastMessage('已发给当前对话 AI 自动沉淀，完成后切回看板自动刷新');
+    showToastMessage(t('aiPrecipitate.toastSent'));
   } catch (err) {
-    showToastMessage(`发送失败: ${err instanceof Error ? err.message : String(err)}`);
+    showToastMessage(
+      t('aiPrecipitate.toastSendFailed', {
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
   }
 }
 
@@ -1347,38 +1500,34 @@ function openAiPrecipitateModal(
 ): void {
   const statusOptions = ALL_STATUSES.map(
     (s) =>
-      `<option value="${s}" ${s === presetStatus ? 'selected' : ''}>${STATUS_META[s].label}</option>`,
+      `<option value="${s}" ${s === presetStatus ? 'selected' : ''}>${escapeHtml(getTaskStatusLabel(s))}</option>`,
   ).join('');
 
   const heading = fromDragHandoff
-    ? `已移入「${STATUS_META[presetStatus].short}」· 让 AI 自动沉淀？`
-    : `AI 自动沉淀 · ${escapeHtml(task.title)}`;
+    ? t('aiPrecipitate.dragTitle', { status: getTaskStatusShort(presetStatus) })
+    : t('aiPrecipitate.manualTitle', { title: task.title });
 
   const dialog = openModalDialog(`
-    <h3 class="modal-title">${heading}</h3>
+    <h3 class="modal-title">${escapeHtml(heading)}</h3>
     <p style="color:var(--text-2);margin:0 0 10px;">
-      ${
-        state.canSendMessage
-          ? `点击确认后，会直接向<strong>当前对话</strong>发送沉淀指令，由 AI 自动总结本次改动、Git Commit、关键决策与核心文件并写回 Storyline（请确认当前对话即该任务会话，避免串上下文）。`
-          : `当前为 Global 全页无所属对话，可点击下方「复制沉淀指令」粘贴给任意 AI，或切到右侧 Aux Pane 一键触发。`
-      }
+      ${state.canSendMessage ? t('aiPrecipitate.descCanSend') : t('aiPrecipitate.descNoSend')}
     </p>
     <div class="form-field">
-      <label>沉淀后状态</label>
+      <label>${escapeHtml(t('aiPrecipitate.statusLabel'))}</label>
       <select id="ai-p-status">${statusOptions}</select>
     </div>
     <div class="form-field">
-      <label>给 AI 的补充提示（可选）</label>
-      <input id="ai-p-hint" placeholder="例如：重点记录一下为什么选了单胶囊方案" />
+      <label>${escapeHtml(t('aiPrecipitate.hintLabel'))}</label>
+      <input id="ai-p-hint" placeholder="${escapeHtml(t('aiPrecipitate.hintPlaceholder'))}" />
     </div>
     <div class="modal-actions" style="justify-content:space-between;">
-      <button id="m-manual" class="btn btn-ghost btn-sm">改为手动填写</button>
+      <button id="m-manual" class="btn btn-ghost btn-sm">${escapeHtml(t('aiPrecipitate.switchManual'))}</button>
       <div style="display:flex;gap:8px;">
-        <button id="m-cancel" class="btn btn-ghost">${fromDragHandoff ? '跳过，仅移动' : '取消'}</button>
+        <button id="m-cancel" class="btn btn-ghost">${escapeHtml(fromDragHandoff ? t('summaryModal.skipMoveOnly') : t('common.cancel'))}</button>
         ${
           state.canSendMessage
-            ? `<button id="m-ai-run" class="btn btn-primary">让当前对话 AI 自动沉淀</button>`
-            : `<button id="m-ai-copy" class="btn btn-primary">复制沉淀指令</button>`
+            ? `<button id="m-ai-run" class="btn btn-primary">${escapeHtml(t('aiPrecipitate.sendBtn'))}</button>`
+            : `<button id="m-ai-copy" class="btn btn-primary">${escapeHtml(t('aiPrecipitate.copyBtn'))}</button>`
         }
       </div>
     </div>
@@ -1404,7 +1553,7 @@ function openAiPrecipitateModal(
     const extraHint = (dialog.querySelector('#ai-p-hint') as HTMLInputElement).value.trim();
     const prompt = buildAiPrecipitationPrompt(feature, task, chosenStatus, extraHint);
     closeModalDialog();
-    await copyTextToClipboard(prompt, '已复制 AI 沉淀指令');
+    await copyTextToClipboard(prompt, t('aiPrecipitate.toastCopied'));
   });
 }
 
@@ -1414,26 +1563,27 @@ function openLaunchConversationConfirmModal(
   fromDragHandoff = false,
 ): void {
   if (!state.canSendMessage) {
-    showToastMessage('左侧全页无法直启对话，请在右侧 Aux Pane 使用或复制 Context Pack');
+    showToastMessage(t('launchModal.toastNoSend'));
     return;
   }
 
-  const titleText = fromDragHandoff
-    ? '已移入「In Progress」· 确认新开迭代会话？'
-    : '确认新开迭代会话？';
+  const titleText = fromDragHandoff ? t('launchModal.dragTitle') : t('launchModal.manualTitle');
+  const bodyHtml = t('launchModal.body', {
+    featureTitle: `<strong>${escapeHtml(feature.title)}</strong>`,
+    taskTitle: `<strong>${escapeHtml(task.title)}</strong>`,
+    taskId: escapeHtml(task.id),
+  });
 
   const dialog = openModalDialog(`
-    <h3 class="modal-title">${titleText}</h3>
-    <p style="color:var(--text-2);margin:0 0 10px;">
-      将在当前项目下新建一个独立后台会话，自动带入 <strong>${escapeHtml(feature.title)}</strong> 的历史 Context Pack，并把新会话 ID 绑定到任务 <strong>${escapeHtml(task.title)}</strong>（<code>${escapeHtml(task.id)}</code>）。
-    </p>
+    <h3 class="modal-title">${escapeHtml(titleText)}</h3>
+    <p style="color:var(--text-2);margin:0 0 10px;">${bodyHtml}</p>
     <div class="form-field">
-      <label>补充本轮要求（可选，会拼在首条消息里）</label>
-      <textarea id="launch-extra" placeholder="例如：先看下现有 session.ts，给出方案后再动手改"></textarea>
+      <label>${escapeHtml(t('launchModal.extraLabel'))}</label>
+      <textarea id="launch-extra" placeholder="${escapeHtml(t('launchModal.extraPlaceholder'))}"></textarea>
     </div>
     <div class="modal-actions">
-      <button id="m-skip" class="btn btn-ghost">${fromDragHandoff ? '稍后手动' : '取消'}</button>
-      <button id="m-launch" class="btn btn-primary">确认新开会话</button>
+      <button id="m-skip" class="btn btn-ghost">${escapeHtml(fromDragHandoff ? t('launchModal.later') : t('common.cancel'))}</button>
+      <button id="m-launch" class="btn btn-primary">${escapeHtml(t('launchModal.confirmBtn'))}</button>
     </div>
   `);
 
@@ -1470,22 +1620,22 @@ function formatShortConversationTime(iso: string): string {
 function openLinkRunModal(task: TaskRecord): void {
   if (isBrowserMode) {
     const dialog = openModalDialog(`
-      <h3 class="modal-title">关联会话记录 (L3) · ${escapeHtml(task.title)}</h3>
+      <h3 class="modal-title">${escapeHtml(t('linkRunModal.title', { title: task.title }))}</h3>
       <div class="form-field">
-        <label>Conversation ID（必填）</label>
-        <input id="r-conv" placeholder="粘贴会话 ID，例如 conv_123456" autocomplete="off" />
+        <label>${escapeHtml(t('linkRunModal.convIdRequired'))}</label>
+        <input id="r-conv" placeholder="${escapeHtml(t('linkRunModal.convIdPlaceholder'))}" autocomplete="off" />
       </div>
       <div class="form-field">
-        <label>会话标题（可选）</label>
-        <input id="r-conv-title" placeholder="例如：实现 Web 独立模式适配" />
+        <label>${escapeHtml(t('linkRunModal.convTitleLabel'))}</label>
+        <input id="r-conv-title" placeholder="${escapeHtml(t('linkRunModal.convTitlePlaceholder'))}" />
       </div>
       <div class="form-field">
-        <label>备注（可选）</label>
-        <input id="r-note" placeholder="例如：初版开发 / Review 修复" />
+        <label>${escapeHtml(t('linkRunModal.noteLabel'))}</label>
+        <input id="r-note" placeholder="${escapeHtml(t('linkRunModal.notePlaceholder'))}" />
       </div>
       <div class="modal-actions">
-        <button id="m-cancel" class="btn btn-ghost">取消</button>
-        <button id="m-save-manual" class="btn btn-primary">关联会话</button>
+        <button id="m-cancel" class="btn btn-ghost">${escapeHtml(t('common.cancel'))}</button>
+        <button id="m-save-manual" class="btn btn-primary">${escapeHtml(t('linkRunModal.linkBtn'))}</button>
       </div>
     `);
 
@@ -1497,7 +1647,7 @@ function openLinkRunModal(task: TaskRecord): void {
     dialog.querySelector('#m-save-manual')?.addEventListener('click', async () => {
       const conversationId = convInput.value.trim();
       if (!conversationId) {
-        showToastMessage('请输入 Conversation ID');
+        showToastMessage(t('linkRunModal.toastConvIdRequired'));
         return;
       }
       const conversationTitle = convTitleInput.value.trim();
@@ -1511,7 +1661,11 @@ function openLinkRunModal(task: TaskRecord): void {
         note,
       });
       if (res) {
-        showToastMessage(`已关联会话：${conversationTitle || conversationId.slice(0, 8)}`);
+        showToastMessage(
+          t('linkRunModal.toastLinked', {
+            name: conversationTitle || conversationId.slice(0, 8),
+          }),
+        );
       }
     });
 
@@ -1522,29 +1676,29 @@ function openLinkRunModal(task: TaskRecord): void {
   const existingConvIds = new Set(getRunsForTask(task.id).map((run) => run.conversationId));
 
   const dialog = openModalDialog(`
-    <h3 class="modal-title">关联会话记录 (L3) · ${escapeHtml(task.title)}</h3>
+    <h3 class="modal-title">${escapeHtml(t('linkRunModal.title', { title: task.title }))}</h3>
     <div class="form-field">
-      <label>搜索本地会话（按标题 / 摘要 / ID）</label>
-      <input id="r-search" placeholder="输入关键词搜索，留空显示最近会话..." autocomplete="off" />
+      <label>${escapeHtml(t('linkRunModal.searchLabel'))}</label>
+      <input id="r-search" placeholder="${escapeHtml(t('linkRunModal.searchPlaceholder'))}" autocomplete="off" />
     </div>
     <div id="r-results" class="conv-search-list">
-      <div class="conv-search-empty">正在加载最近会话...</div>
+      <div class="conv-search-empty">${escapeHtml(t('linkRunModal.loading'))}</div>
     </div>
     <div class="form-field">
-      <label>备注（可选，绑定时一起保存）</label>
-      <input id="r-note" placeholder="例如：初版开发 / Review 修复" />
+      <label>${escapeHtml(t('linkRunModal.noteBindLabel'))}</label>
+      <input id="r-note" placeholder="${escapeHtml(t('linkRunModal.notePlaceholder'))}" />
     </div>
     <details id="r-manual-details" class="conv-manual-details">
-      <summary>手动输入 Conversation ID（兜底）</summary>
+      <summary>${escapeHtml(t('linkRunModal.manualSummary'))}</summary>
       <div class="form-field" style="margin-top:6px;">
-        <input id="r-conv" placeholder="粘贴 AGY 会话 ID" />
+        <input id="r-conv" placeholder="${escapeHtml(t('linkRunModal.manualPlaceholder'))}" />
       </div>
       <div style="display:flex;justify-content:flex-end;">
-        <button id="m-save-manual" class="btn btn-sm btn-primary">按 ID 绑定</button>
+        <button id="m-save-manual" class="btn btn-sm btn-primary">${escapeHtml(t('linkRunModal.bindById'))}</button>
       </div>
     </details>
     <div class="modal-actions" style="margin-top:10px;">
-      <button id="m-cancel" class="btn btn-ghost">关闭</button>
+      <button id="m-cancel" class="btn btn-ghost">${escapeHtml(t('common.close'))}</button>
     </div>
   `);
 
@@ -1565,12 +1719,12 @@ function openLinkRunModal(task: TaskRecord): void {
     if (!available) {
       manualDetails.open = true;
       resultsEl.innerHTML = `<div class="conv-search-empty">${escapeHtml(
-        reason || '当前环境无法自动列出本地会话，请使用下方手动输入。',
+        reason || t('linkRunModal.unavailable'),
       )}</div>`;
       return;
     }
     if (items.length === 0) {
-      resultsEl.innerHTML = `<div class="conv-search-empty">没有匹配的会话，试试换个关键词，或展开下方手动输入 ID。</div>`;
+      resultsEl.innerHTML = `<div class="conv-search-empty">${escapeHtml(t('linkRunModal.noMatch'))}</div>`;
       return;
     }
     resultsEl.innerHTML = items
@@ -1596,7 +1750,7 @@ function openLinkRunModal(task: TaskRecord): void {
               data-bind-conv-title="${escapeHtml(item.title)}"
               data-bind-conv-state="${escapeHtml(item.runState)}"
               ${linked ? 'disabled' : ''}
-            >${linked ? '已绑定' : '绑定'}</button>
+            >${escapeHtml(linked ? t('linkRunModal.linked') : t('linkRunModal.bind'))}</button>
           </div>
         `;
       })
@@ -1618,21 +1772,25 @@ function openLinkRunModal(task: TaskRecord): void {
           status,
           note,
         });
-        showToastMessage(`已关联会话：${conversationTitle || conversationId.slice(0, 8)}`);
+        showToastMessage(
+          t('linkRunModal.toastLinked', {
+            name: conversationTitle || conversationId.slice(0, 8),
+          }),
+        );
       });
     });
   };
 
   const executeConversationSearch = async (query: string): Promise<void> => {
     const seq = ++searchSeq;
-    resultsEl.innerHTML = `<div class="conv-search-empty">正在搜索会话...</div>`;
+    resultsEl.innerHTML = `<div class="conv-search-empty">${escapeHtml(t('linkRunModal.searching'))}</div>`;
     const res = await invokeStorylineTool('search_conversations', {
       query,
       limit: 20,
     });
     if (seq !== searchSeq) return;
     if (!res) {
-      renderSearchResults(false, [], '搜索接口调用失败，请使用下方手动输入。');
+      renderSearchResults(false, [], t('linkRunModal.searchFailed'));
       return;
     }
     const available = Boolean(res.available);
@@ -1654,7 +1812,7 @@ function openLinkRunModal(task: TaskRecord): void {
   dialog.querySelector('#m-save-manual')?.addEventListener('click', async () => {
     const conversationId = manualConvInput.value.trim();
     if (!conversationId) {
-      showToastMessage('请输入 Conversation ID');
+      showToastMessage(t('linkRunModal.toastConvIdRequired'));
       return;
     }
     const note = noteInput.value.trim();
@@ -1665,7 +1823,7 @@ function openLinkRunModal(task: TaskRecord): void {
       status: 'running',
       note,
     });
-    showToastMessage('已关联会话记录');
+    showToastMessage(t('linkRunModal.toastLinkedGeneric'));
   });
 
   void executeConversationSearch('');
@@ -1691,15 +1849,15 @@ async function openContextPackPreviewModal(
     <div class="modal-header-row">
       <h3 class="modal-title" style="margin:0;">Context Pack · ${escapeHtml(feature.title)}</h3>
       <select id="pack-limit" class="inline-select">
-        <option value="5" selected>精简（最近 5 条已完成）</option>
-        <option value="15">扩展（最近 15 条已完成）</option>
-        <option value="0">全部历史</option>
+        <option value="5" selected>${escapeHtml(t('contextPackModal.optCompact'))}</option>
+        <option value="15">${escapeHtml(t('contextPackModal.optExtended'))}</option>
+        <option value="0">${escapeHtml(t('contextPackModal.optAll'))}</option>
       </select>
     </div>
     <pre id="pack-code" class="code-preview">${escapeHtml(currentMarkdown)}</pre>
     <div class="modal-actions">
-      <button id="m-copy" class="btn btn-primary">复制 Markdown</button>
-      <button id="m-close" class="btn btn-ghost">关闭</button>
+      <button id="m-copy" class="btn btn-primary">${escapeHtml(t('contextPackModal.copyBtn'))}</button>
+      <button id="m-close" class="btn btn-ghost">${escapeHtml(t('common.close'))}</button>
     </div>
   `);
 
@@ -1711,7 +1869,7 @@ async function openContextPackPreviewModal(
     if (codeEl) codeEl.textContent = currentMarkdown;
   });
   dialog.querySelector('#m-copy')?.addEventListener('click', () => {
-    void copyTextToClipboard(currentMarkdown, '已复制 Context Pack');
+    void copyTextToClipboard(currentMarkdown, t('contextPackModal.toastCopied'));
   });
 }
 
@@ -1719,41 +1877,41 @@ async function openBackupRestoreModal(): Promise<void> {
   const res = await invokeStorylineTool('export_board_json', {});
   const exportedJson = String(res?.json ?? '');
   const dialog = openModalDialog(`
-    <h3 class="modal-title">数据备份与恢复 (JSON)</h3>
+    <h3 class="modal-title">${escapeHtml(t('backupModal.title'))}</h3>
     <div class="backup-section">
-      <div class="section-label" style="margin-bottom:6px;">导出当前看板数据</div>
+      <div class="section-label" style="margin-bottom:6px;">${escapeHtml(t('backupModal.exportTitle'))}</div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button id="b-download" class="btn btn-sm btn-primary">下载 JSON 文件</button>
-        <button id="b-copy" class="btn btn-sm">复制 JSON</button>
+        <button id="b-download" class="btn btn-sm btn-primary">${escapeHtml(t('backupModal.downloadBtn'))}</button>
+        <button id="b-copy" class="btn btn-sm">${escapeHtml(t('backupModal.copyBtn'))}</button>
       </div>
     </div>
     <div class="backup-section" style="margin-bottom:0;">
-      <div class="section-label" style="margin-bottom:6px;">导入 JSON 备份</div>
+      <div class="section-label" style="margin-bottom:6px;">${escapeHtml(t('backupModal.importTitle'))}</div>
       <div class="form-field">
-        <label>选择本地 .json 文件（或直接粘贴到下方）</label>
+        <label>${escapeHtml(t('backupModal.fileLabel'))}</label>
         <input id="b-file" type="file" accept=".json,application/json" />
       </div>
       <div class="form-field">
-        <label>备份 JSON 内容</label>
+        <label>${escapeHtml(t('backupModal.jsonLabel'))}</label>
         <textarea id="b-json" placeholder='{"features":[...],"tasks":[...],"runs":[...]}'></textarea>
       </div>
       <div class="form-field" style="margin-bottom:0;">
-        <label>导入模式</label>
+        <label>${escapeHtml(t('backupModal.modeLabel'))}</label>
         <select id="b-mode">
-          <option value="merge" selected>合并导入（按 ID 更新并保留现有其他记录）</option>
-          <option value="replace">覆盖替换（清空当前数据并用备份完全替换）</option>
+          <option value="merge" selected>${escapeHtml(t('backupModal.modeMergeOpt'))}</option>
+          <option value="replace">${escapeHtml(t('backupModal.modeReplaceOpt'))}</option>
         </select>
       </div>
     </div>
     <div class="modal-actions">
-      <button id="m-close" class="btn btn-ghost">关闭</button>
-      <button id="b-import" class="btn btn-primary">执行导入</button>
+      <button id="m-close" class="btn btn-ghost">${escapeHtml(t('common.close'))}</button>
+      <button id="b-import" class="btn btn-primary">${escapeHtml(t('backupModal.importBtn'))}</button>
     </div>
   `);
 
   dialog.querySelector('#m-close')?.addEventListener('click', closeModalDialog);
   dialog.querySelector('#b-copy')?.addEventListener('click', () => {
-    void copyTextToClipboard(exportedJson, '已复制备份 JSON');
+    void copyTextToClipboard(exportedJson, t('backupModal.toastCopied'));
   });
   dialog.querySelector('#b-download')?.addEventListener('click', () => {
     const blob = new Blob([exportedJson], { type: 'application/json;charset=utf-8' });
@@ -1764,7 +1922,7 @@ async function openBackupRestoreModal(): Promise<void> {
     link.download = `storyline-backup-${stamp}.json`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToastMessage('已开始下载备份文件');
+    showToastMessage(t('backupModal.toastDownloaded'));
   });
   dialog.querySelector('#b-file')?.addEventListener('change', async (e) => {
     const file = (e.target as HTMLInputElement).files?.[0];
@@ -1777,29 +1935,32 @@ async function openBackupRestoreModal(): Promise<void> {
     const rawJson = (dialog.querySelector('#b-json') as HTMLTextAreaElement).value.trim();
     const mode = (dialog.querySelector('#b-mode') as HTMLSelectElement).value as 'merge' | 'replace';
     if (!rawJson) {
-      showToastMessage('请先选择备份文件或粘贴 JSON 内容');
+      showToastMessage(t('backupModal.toastEmpty'));
       return;
     }
     try {
       JSON.parse(rawJson);
     } catch {
-      showToastMessage('JSON 格式无效，请检查内容');
+      showToastMessage(t('backupModal.toastInvalid'));
       return;
     }
     const runImport = async (): Promise<void> => {
       const importRes = await invokeStorylineTool('import_board_json', { json: rawJson, mode });
       if (importRes) {
         showToastMessage(
-          `导入完成（${mode === 'replace' ? '覆盖' : '合并'}）：${importRes.featuresCount} 条故事线`,
+          t('backupModal.toastImported', {
+            mode: mode === 'replace' ? t('backupModal.modeReplace') : t('backupModal.modeMerge'),
+            count: Number(importRes.featuresCount ?? 0),
+          }),
         );
       }
     };
     closeModalDialog();
     if (mode === 'replace') {
       openConfirmDangerModal({
-        title: '确认覆盖现有看板数据？',
-        bodyHtml: '覆盖模式会<strong>清空</strong>当前所有故事线、任务与会话记录，并替换为导入的备份内容。',
-        confirmLabel: '确认覆盖导入',
+        title: t('backupModal.replaceConfirmTitle'),
+        bodyHtml: t('backupModal.replaceConfirmBody'),
+        confirmLabel: t('backupModal.replaceConfirmBtn'),
         onConfirm: runImport,
       });
     } else {
@@ -1813,7 +1974,7 @@ async function attachFeatureContextToChat(
   task?: TaskRecord,
 ): Promise<void> {
   if (!app || !state.canUpdateContext) {
-    showToastMessage('左侧全页无对话上下文，请在右侧 Aux Pane 使用此按钮');
+    showToastMessage(t('contextPack.toastNoContext'));
     return;
   }
   const res = await invokeStorylineTool('get_feature_context_pack', {
@@ -1828,7 +1989,9 @@ async function attachFeatureContextToChat(
   state.hasAttachedContext = true;
   renderStorylineApp();
   showToastMessage(
-    task ? `已挂载上下文（聚焦任务 ${task.title}）` : `已挂载 ${feature.title} 上下文`,
+    task
+      ? t('contextPack.toastMountedTask', { title: task.title })
+      : t('contextPack.toastMountedFeature', { title: feature.title }),
   );
 }
 
@@ -1837,7 +2000,7 @@ async function clearAttachedModelContext(): Promise<void> {
   await app.updateModelContext({ content: [] });
   state.hasAttachedContext = false;
   renderStorylineApp();
-  showToastMessage('已清空挂载的上下文');
+  showToastMessage(t('contextPack.toastCleared'));
 }
 
 async function launchIterationConversation(
@@ -1846,7 +2009,7 @@ async function launchIterationConversation(
   extraInstruction = '',
 ): Promise<void> {
   if (!app || !state.canSendMessage) {
-    showToastMessage('左侧全页无法直启对话，请在右侧 Aux Pane 使用或复制 Context Pack');
+    showToastMessage(t('launchModal.toastNoSend'));
     return;
   }
   const res = await invokeStorylineTool('get_feature_context_pack', {
@@ -1856,13 +2019,13 @@ async function launchIterationConversation(
   });
   const markdown = String(res?.markdown ?? '');
   const prompt = [
-    `请基于以下 Storyline 历史档案继续本次迭代任务：`,
+    t('launchModal.promptIntro'),
     '',
-    `### 本次迭代任务`,
+    t('launchModal.promptHeading'),
     `- Task ID: \`${task.id}\``,
-    `- 标题: ${task.title}`,
-    task.description ? `- 目标: ${task.description}` : '',
-    extraInstruction ? `- 本轮补充要求: ${extraInstruction}` : '',
+    t('launchModal.promptTitle', { title: task.title }),
+    task.description ? t('launchModal.promptGoal', { description: task.description }) : '',
+    extraInstruction ? t('launchModal.promptExtra', { extra: extraInstruction }) : '',
     '',
     markdown,
   ]
@@ -1882,7 +2045,7 @@ async function launchIterationConversation(
     };
 
     if (result.isError) {
-      showToastMessage('宿主拒绝新建会话');
+      showToastMessage(t('launchModal.toastRejected'));
       return;
     }
 
@@ -1893,19 +2056,25 @@ async function launchIterationConversation(
         taskId: task.id,
         conversationId: newConversationId,
         status: 'running',
-        note: `一键启动迭代：${task.title}`,
+        note: t('launchModal.runNote', { title: task.title }),
       });
-      if (linkRes) showToastMessage(`已新开迭代会话并绑定: ${newConversationId.slice(0, 8)}…`);
+      if (linkRes) {
+        showToastMessage(t('launchModal.toastLinked', { id: newConversationId.slice(0, 8) }));
+      }
     } else {
       const updateRes = await invokeStorylineTool('update_task', {
         taskId: task.id,
         status: 'in_progress',
         expectedVersion: task.version,
       });
-      if (updateRes) showToastMessage('已发送迭代消息并切至 In Progress');
+      if (updateRes) showToastMessage(t('launchModal.toastSentFallback'));
     }
   } catch (err) {
-    showToastMessage(`启动会话失败: ${err instanceof Error ? err.message : String(err)}`);
+    showToastMessage(
+      t('launchModal.toastFailed', {
+        error: err instanceof Error ? err.message : String(err),
+      }),
+    );
   }
 }
 
@@ -1930,11 +2099,11 @@ async function moveOrReorderTask(
   if (!res) return;
 
   if (!statusChanged) {
-    showToastMessage('已调整任务顺序');
+    showToastMessage(t('toast.taskReordered'));
     return;
   }
 
-  showToastMessage(`已移动到 ${STATUS_META[nextStatus].short}`);
+  showToastMessage(t('toast.taskMoved', { status: getTaskStatusShort(nextStatus) }));
 
   // Workflow handoffs on status transition
   const updatedTask = state.snapshot.tasks.find((item) => item.id === taskId);
@@ -1963,36 +2132,44 @@ function renderTopbarSyncStatus(): void {
   if (isBrowserMode) {
     if (browserAuthRequired) {
       dot.className = 'sync-status-dot sync-dot-offline';
-      label.textContent = '需要验证';
-      btn.title = '服务端已开启鉴权，点击输入访问令牌 Token 与身份设置';
+      label.textContent = t('syncStatus.authRequired');
+      btn.title = t('syncStatus.authRequiredTitle');
     } else if (browserConnectionError) {
       dot.className = 'sync-status-dot sync-dot-offline';
-      label.textContent = '连接异常';
-      btn.title = `无法连接到同步服务器（${browserConnectionError}），点击查看连接设置`;
+      label.textContent = t('syncStatus.connectionError');
+      btn.title = t('syncStatus.connectionErrorTitle', { error: browserConnectionError });
     } else {
       dot.className = 'sync-status-dot sync-dot-connected';
-      label.textContent = 'Web 实时同步';
-      const actorHint = state.actor?.displayName ? ` · 当前身份：${state.actor.displayName}` : '';
-      const sseHint = browserSseConnected ? '实时事件流已连接' : '已连接同步服务器';
-      btn.title = `${sseHint}${actorHint}，点击修改连接与身份设置`;
+      label.textContent = t('syncStatus.webLiveSync');
+      const actorHint = state.actor?.displayName
+        ? t('syncStatus.webActorSuffix', { name: state.actor.displayName })
+        : '';
+      const sseHint = browserSseConnected
+        ? t('syncStatus.webSseConnected')
+        : t('syncStatus.webConnected');
+      btn.title = t('syncStatus.webLiveTitle', { sse: sseHint, actor: actorHint });
     }
     return;
   }
 
   if (!isRemoteConfigured()) {
     dot.className = 'sync-status-dot sync-dot-local';
-    label.textContent = '仅本地';
-    btn.title = '当前仅本地存储，点击配置远端共享服务器';
+    label.textContent = t('syncStatus.localOnly');
+    btn.title = t('syncStatus.localOnlyTitle');
   } else if (isRemoteConnected()) {
     dot.className = 'sync-status-dot sync-dot-connected';
-    label.textContent = '已共享';
+    label.textContent = t('syncStatus.shared');
     const url = state.remoteStatus?.serverUrl || state.syncConfig?.serverUrl || '';
-    btn.title = url ? `已连接共享服务器：${url}` : '已连接共享服务器';
+    btn.title = url ? t('syncStatus.sharedTitleWithUrl', { url }) : t('syncStatus.sharedTitle');
   } else {
     dot.className = 'sync-status-dot sync-dot-offline';
-    label.textContent = '共享离线';
-    const err = state.remoteStatus?.error ? `（${state.remoteStatus.error}）` : '';
-    btn.title = `远端共享服务器离线${err}，点击查看或修改同步设置`;
+    label.textContent = t('syncStatus.offline');
+    const err = state.remoteStatus?.error
+      ? state.locale === 'zh'
+        ? `（${state.remoteStatus.error}）`
+        : ` (${state.remoteStatus.error})`
+      : '';
+    btn.title = t('syncStatus.offlineTitle', { error: err });
   }
 }
 
@@ -2006,10 +2183,10 @@ function renderOfflineBanner(): void {
       banner.innerHTML = `
         <div class="offline-banner-text">
           <span class="sync-status-dot sync-dot-offline"></span>
-          <span>此同步服务器开启了访问验证，请填写访问令牌 Token 以加载团队看板</span>
+          <span>${escapeHtml(t('offlineBanner.authRequiredText'))}</span>
         </div>
         <div class="offline-banner-actions">
-          <button id="btn-web-auth-open" type="button" class="btn btn-sm btn-primary">输入 Token</button>
+          <button id="btn-web-auth-open" type="button" class="btn btn-sm btn-primary">${escapeHtml(t('offlineBanner.enterToken'))}</button>
         </div>
       `;
       banner.querySelector('#btn-web-auth-open')?.addEventListener('click', () => {
@@ -2023,21 +2200,21 @@ function renderOfflineBanner(): void {
       banner.innerHTML = `
         <div class="offline-banner-text" title="${escapeHtml(browserConnectionError)}">
           <span class="sync-status-dot sync-dot-offline"></span>
-          <span>无法连接到同步服务器 · ${escapeHtml(browserConnectionError)}</span>
+          <span>${escapeHtml(t('offlineBanner.browserErrorText', { error: browserConnectionError }))}</span>
         </div>
         <div class="offline-banner-actions">
-          <button id="btn-offline-retry" type="button" class="btn btn-sm">重试连接</button>
-          <button id="btn-offline-settings" type="button" class="btn btn-sm btn-ghost">连接设置</button>
+          <button id="btn-offline-retry" type="button" class="btn btn-sm">${escapeHtml(t('offlineBanner.retry'))}</button>
+          <button id="btn-offline-settings" type="button" class="btn btn-sm btn-ghost">${escapeHtml(t('offlineBanner.connectionSettings'))}</button>
         </div>
       `;
       const retryBtn = banner.querySelector('#btn-offline-retry') as HTMLButtonElement | null;
       retryBtn?.addEventListener('click', async () => {
         retryBtn.disabled = true;
-        retryBtn.textContent = '重试中…';
+        retryBtn.textContent = t('offlineBanner.retrying');
         await reloadBoardSnapshot();
         if (!browserAuthRequired && !browserConnectionError) {
           restartBrowserEventSubscription();
-          showToastMessage('已重新连接同步服务器');
+          showToastMessage(t('offlineBanner.toastBrowserReconnected'));
         }
       });
       banner.querySelector('#btn-offline-settings')?.addEventListener('click', () => {
@@ -2063,23 +2240,23 @@ function renderOfflineBanner(): void {
   banner.innerHTML = `
     <div class="offline-banner-text" title="${escapeHtml(state.remoteStatus?.error || '')}">
       <span class="sync-status-dot sync-dot-offline"></span>
-      <span>远端共享服务器暂不可达，本地私有故事线仍可正常使用${escapeHtml(errDetail)}</span>
+      <span>${escapeHtml(t('offlineBanner.hostOfflineText', { detail: errDetail }))}</span>
     </div>
     <div class="offline-banner-actions">
-      <button id="btn-offline-retry" type="button" class="btn btn-sm">重试连接</button>
-      <button id="btn-offline-settings" type="button" class="btn btn-sm btn-ghost">同步设置</button>
+      <button id="btn-offline-retry" type="button" class="btn btn-sm">${escapeHtml(t('offlineBanner.retry'))}</button>
+      <button id="btn-offline-settings" type="button" class="btn btn-sm btn-ghost">${escapeHtml(t('offlineBanner.syncSettings'))}</button>
     </div>
   `;
 
   const retryBtn = banner.querySelector('#btn-offline-retry') as HTMLButtonElement | null;
   retryBtn?.addEventListener('click', async () => {
     retryBtn.disabled = true;
-    retryBtn.textContent = '重试中…';
+    retryBtn.textContent = t('offlineBanner.retrying');
     await reloadBoardSnapshot();
     if (isRemoteConnected()) {
-      showToastMessage('已重新连接远端共享服务器');
+      showToastMessage(t('offlineBanner.toastHostReconnected'));
     } else {
-      showToastMessage('仍无法连接远端共享服务器');
+      showToastMessage(t('offlineBanner.toastHostStillOffline'));
     }
   });
 
@@ -2123,7 +2300,7 @@ function renderStorylineRailAndSwitcher(): void {
       state.projectFilter = '';
     }
     projectSelect.innerHTML = [
-      `<option value="">全部产品 (${state.snapshot.features.length})</option>`,
+      `<option value="">${escapeHtml(t('rail.allProductsCount', { count: state.snapshot.features.length }))}</option>`,
       ...projects.map(
         (p) =>
           `<option value="${escapeHtml(p)}" ${p === state.projectFilter ? 'selected' : ''}>${escapeHtml(p)}</option>`,
@@ -2137,7 +2314,7 @@ function renderStorylineRailAndSwitcher(): void {
     state.releaseFilter = '';
   }
   const releaseOptionsHtml = [
-    `<option value="">全部版本</option>`,
+    `<option value="">${escapeHtml(t('rail.allReleases'))}</option>`,
     ...releases.map(
       (r) =>
         `<option value="${escapeHtml(r)}" ${r === state.releaseFilter ? 'selected' : ''}>${escapeHtml(r)}</option>`,
@@ -2159,8 +2336,8 @@ function renderStorylineRailAndSwitcher(): void {
   const archivedBtn = document.getElementById('btn-toggle-archived');
   if (archivedBtn) {
     archivedBtn.textContent = state.showArchived
-      ? `隐藏归档 (${archivedCount})`
-      : `归档 (${archivedCount})`;
+      ? t('rail.hideArchived', { count: archivedCount })
+      : t('rail.showArchived', { count: archivedCount });
     archivedBtn.classList.toggle('badge-accent', state.showArchived);
   }
   const compactArchivedCheckbox = document.getElementById(
@@ -2187,23 +2364,23 @@ function renderStorylineRailAndSwitcher(): void {
             .map((f) => {
               const scopeTag = showCompactScope
                 ? getFeatureScope(f) === 'remote'
-                  ? '[共享] '
-                  : '[本地] '
+                  ? t('rail.compactScopeRemote')
+                  : t('rail.compactScopeLocal')
                 : '';
-              return `<option value="${escapeHtml(f.id)}" ${f.id === activeFeature?.id ? 'selected' : ''}>${scopeTag}${f.project ? `[${escapeHtml(f.project)}] ` : ''}${escapeHtml(f.title)}${f.archived ? '（已归档）' : ''}</option>`;
+              return `<option value="${escapeHtml(f.id)}" ${f.id === activeFeature?.id ? 'selected' : ''}>${escapeHtml(scopeTag)}${f.project ? `[${escapeHtml(f.project)}] ` : ''}${escapeHtml(f.title)}${f.archived ? escapeHtml(t('rail.compactArchivedSuffix')) : ''}</option>`;
             })
             .join('')
-        : `<option value="">暂无匹配故事线</option>`;
+        : `<option value="">${escapeHtml(t('rail.compactNoMatch'))}</option>`;
   }
 
   // Render full rail list
   const container = document.getElementById('feature-list')!;
   if (filteredFeatures.length === 0) {
-    container.innerHTML = `<div class="empty-state">${
+    container.innerHTML = `<div class="empty-state">${escapeHtml(
       state.snapshot.features.length === 0
-        ? '还没有故事线，点右上角新建'
-        : '没有匹配的故事线，试试切换范围、清空筛选或显示已归档'
-    }</div>`;
+        ? t('rail.emptyNoFeatures')
+        : t('rail.emptyNoMatch'),
+    )}</div>`;
     return;
   }
 
@@ -2218,14 +2395,14 @@ function renderStorylineRailAndSwitcher(): void {
         <button class="feature-item ${isActive ? 'active' : ''} ${feature.archived ? 'archived' : ''}" data-feature-id="${escapeHtml(feature.id)}">
           <span class="feature-item-title">${escapeHtml(feature.title)}</span>
           <div class="feature-item-tags">
-            <span class="badge scope-badge scope-${scope}">${scope === 'remote' ? '共享' : '本地'}</span>
+            <span class="badge scope-badge scope-${scope}">${escapeHtml(scope === 'remote' ? t('rail.badgeRemote') : t('rail.badgeLocal'))}</span>
             ${feature.project ? `<span class="chip">${escapeHtml(feature.project)}</span>` : ''}
-            ${feature.archived ? `<span class="badge badge-muted">已归档</span>` : ''}
+            ${feature.archived ? `<span class="badge badge-muted">${escapeHtml(t('rail.badgeArchived'))}</span>` : ''}
           </div>
           <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
           <span class="feature-item-meta">
-            <span>${doneCount}/${fTasks.length} Done</span>
-            <span>${feature.decisions.length} 决策</span>
+            <span>${escapeHtml(t('rail.metaDone', { done: doneCount, total: fTasks.length }))}</span>
+            <span>${escapeHtml(t('rail.metaDecisions', { count: feature.decisions.length }))}</span>
           </span>
         </button>
       `;
@@ -2244,7 +2421,7 @@ function renderStorylineRailAndSwitcher(): void {
 function renderStorylineBanner(feature: FeatureRecord | null): void {
   const banner = document.getElementById('storyline-banner')!;
   if (!feature) {
-    banner.innerHTML = `<div class="empty-state">选择或新建一条 Storyline 开始规划迭代</div>`;
+    banner.innerHTML = `<div class="empty-state">${escapeHtml(t('banner.empty'))}</div>`;
     return;
   }
 
@@ -2256,19 +2433,19 @@ function renderStorylineBanner(feature: FeatureRecord | null): void {
     ? `
       <div class="dossier-expand">
         <div class="dossier-box">
-          <div class="section-label">关键设计决策 (${feature.decisions.length})</div>
+          <div class="section-label">${escapeHtml(t('banner.decisionsTitle', { count: feature.decisions.length }))}</div>
           ${
             feature.decisions.length > 0
               ? `<ul>${feature.decisions.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}</ul>`
-              : `<div style="color:var(--text-3);margin-top:4px;">暂无决策</div>`
+              : `<div style="color:var(--text-3);margin-top:4px;">${escapeHtml(t('banner.noDecisions'))}</div>`
           }
         </div>
         <div class="dossier-box">
-          <div class="section-label">核心文件 (${feature.keyFiles.length})</div>
+          <div class="section-label">${escapeHtml(t('banner.keyFilesTitle', { count: feature.keyFiles.length }))}</div>
           ${
             feature.keyFiles.length > 0
               ? `<div class="chip-row">${feature.keyFiles.map((f) => `<span class="chip">${escapeHtml(f)}</span>`).join('')}</div>`
-              : `<div style="color:var(--text-3);margin-top:4px;">暂无文件</div>`
+              : `<div style="color:var(--text-3);margin-top:4px;">${escapeHtml(t('banner.noKeyFiles'))}</div>`
           }
         </div>
       </div>
@@ -2283,52 +2460,52 @@ function renderStorylineBanner(feature: FeatureRecord | null): void {
       <div class="banner-title-group">
         <span class="layer-tag">L1</span>
         <h2 class="banner-title">${escapeHtml(feature.title)}</h2>
-        <span class="badge scope-badge scope-${featureScope}">${featureScope === 'remote' ? '共享' : '本地'}</span>
+        <span class="badge scope-badge scope-${featureScope}">${escapeHtml(featureScope === 'remote' ? t('rail.badgeRemote') : t('rail.badgeLocal'))}</span>
         ${feature.project ? `<span class="chip">${escapeHtml(feature.project)}</span>` : ''}
-        ${feature.archived ? `<span class="badge badge-muted">已归档</span>` : ''}
+        ${feature.archived ? `<span class="badge badge-muted">${escapeHtml(t('rail.badgeArchived'))}</span>` : ''}
       </div>
       <div class="topbar-actions" style="flex-wrap:wrap;">
         ${
           canPublishToShared
-            ? `<button id="btn-publish-feature" class="btn btn-sm" title="将此本地故事线上传到远端共享服务器">发布到共享</button>`
+            ? `<button id="btn-publish-feature" class="btn btn-sm" title="${escapeHtml(t('banner.publishToSharedTitle'))}">${escapeHtml(t('banner.publishToShared'))}</button>`
             : ''
         }
-        <button id="btn-toggle-dossier" class="btn btn-sm btn-ghost">${state.showDossier ? '收起档案' : `档案 (${feature.decisions.length}决策 · ${feature.keyFiles.length}文件)`}</button>
-        <button id="btn-edit-feature" class="btn btn-sm">编辑</button>
-        <button id="btn-archive-feature" class="btn btn-sm btn-ghost">${feature.archived ? '取消归档' : '归档'}</button>
-        <button id="btn-delete-feature" class="btn btn-sm btn-danger">删除</button>
-        <button id="btn-preview-pack" class="btn btn-sm">Context Pack</button>
+        <button id="btn-toggle-dossier" class="btn btn-sm btn-ghost">${escapeHtml(state.showDossier ? t('banner.hideDossier') : t('banner.showDossier', { decisions: feature.decisions.length, files: feature.keyFiles.length }))}</button>
+        <button id="btn-edit-feature" class="btn btn-sm">${escapeHtml(t('common.edit'))}</button>
+        <button id="btn-archive-feature" class="btn btn-sm btn-ghost">${escapeHtml(feature.archived ? t('banner.unarchive') : t('banner.archive'))}</button>
+        <button id="btn-delete-feature" class="btn btn-sm btn-danger">${escapeHtml(t('common.delete'))}</button>
+        <button id="btn-preview-pack" class="btn btn-sm">${escapeHtml(t('banner.contextPack'))}</button>
         ${
           isBrowserMode
             ? ''
-            : `<button id="btn-attach-feature" class="btn btn-sm" ${state.canUpdateContext ? '' : 'disabled title="仅在右侧 Aux Pane / 对话内可用"'}>挂载上下文</button>`
+            : `<button id="btn-attach-feature" class="btn btn-sm" ${state.canUpdateContext ? '' : `disabled title="${escapeHtml(t('banner.auxOnlyTitle'))}"`}>${escapeHtml(t('banner.mountContext'))}</button>`
         }
         ${
           !isBrowserMode && state.hasAttachedContext && state.canUpdateContext
-            ? `<button id="btn-clear-attach" class="btn btn-sm btn-ghost">清空挂载</button>`
+            ? `<button id="btn-clear-attach" class="btn btn-sm btn-ghost">${escapeHtml(t('banner.clearMount'))}</button>`
             : ''
         }
-        <button id="btn-new-task" class="btn btn-sm btn-primary">+ 新建迭代</button>
+        <button id="btn-new-task" class="btn btn-sm btn-primary">${escapeHtml(t('banner.newTask'))}</button>
       </div>
     </div>
     ${feature.spec ? `<div class="banner-spec">${escapeHtml(feature.spec)}</div>` : ''}
     <div class="banner-subbar">
       <div class="view-switcher">
-        <button class="view-tab ${state.viewMode === 'kanban' ? 'active' : ''}" data-view="kanban">拖拽看板 (L2)</button>
-        <button class="view-tab ${state.viewMode === 'timeline' ? 'active' : ''}" data-view="timeline">故事线时间线 (${featureRuns.length} 次会话)</button>
+        <button class="view-tab ${state.viewMode === 'kanban' ? 'active' : ''}" data-view="kanban">${escapeHtml(t('banner.tabKanban'))}</button>
+        <button class="view-tab ${state.viewMode === 'timeline' ? 'active' : ''}" data-view="timeline">${escapeHtml(t('banner.tabTimeline', { count: featureRuns.length }))}</button>
       </div>
       <div class="banner-pills">
         ${
           state.releaseFilter
-            ? `<span class="release-filter-pill" title="已按版本筛选，隐藏其他版本任务">版本: ${escapeHtml(state.releaseFilter)} <button id="btn-clear-release-filter" type="button" class="release-filter-clear" title="清除版本筛选">×</button></span>`
+            ? `<span class="release-filter-pill" title="${escapeHtml(t('banner.releasePillTitle'))}">${escapeHtml(t('banner.releasePillLabel', { release: state.releaseFilter }))} <button id="btn-clear-release-filter" type="button" class="release-filter-clear" title="${escapeHtml(t('banner.releasePillClearTitle'))}">×</button></span>`
             : ''
         }
         ${
           state.viewMode === 'kanban'
-            ? `<button id="btn-toggle-blocked" class="btn btn-sm btn-ghost">${state.showBlockedCol ? '隐藏 Blocked 列' : `显示 Blocked 列 (${blockedCount})`}</button>`
+            ? `<button id="btn-toggle-blocked" class="btn btn-sm btn-ghost">${escapeHtml(state.showBlockedCol ? t('banner.hideBlocked') : t('banner.showBlocked', { count: blockedCount }))}</button>`
             : ''
         }
-        <span style="font-size:11px;color:var(--text-3);">支持跨列流转与同列拖拽排序 · 点击卡片查看 L3 会话</span>
+        <span style="font-size:11px;color:var(--text-3);">${escapeHtml(t('banner.boardHint'))}</span>
       </div>
     </div>
     ${dossierHtml}
@@ -2351,7 +2528,9 @@ function renderStorylineBanner(feature: FeatureRecord | null): void {
       archived: nextArchived,
       expectedVersion: feature.version,
     });
-    if (res) showToastMessage(nextArchived ? '已归档故事线' : '已恢复故事线');
+    if (res) {
+      showToastMessage(nextArchived ? t('banner.toastArchived') : t('banner.toastRestored'));
+    }
   });
   banner.querySelector('#btn-delete-feature')?.addEventListener('click', () => {
     openDeleteFeatureConfirmModal(feature);
@@ -2395,16 +2574,16 @@ function renderTaskCardHtml(task: TaskRecord, runs: RunRecord[]): string {
     <article class="task-card" draggable="true" data-task-id="${escapeHtml(task.id)}" data-task-status="${task.status}">
       <div class="task-card-top">
         <div class="task-title">${escapeHtml(task.title)}</div>
-        <span class="drag-grip" title="按住拖动排序或切换阶段">⋮⋮</span>
+        <span class="drag-grip" title="${escapeHtml(t('card.dragGripTitle'))}">⋮⋮</span>
       </div>
       ${snippet ? `<div class="task-snippet">${escapeHtml(snippet)}</div>` : ''}
       <div class="task-card-footer">
         <span class="badge badge-accent">${escapeHtml(task.assignee)}</span>
-        ${release ? `<span class="badge release-badge" title="版本">${escapeHtml(release)}</span>` : ''}
-        ${owner ? `<span class="badge badge-muted" title="负责人">@${escapeHtml(owner)}</span>` : ''}
+        ${release ? `<span class="badge release-badge" title="${escapeHtml(t('card.releaseTitle'))}">${escapeHtml(release)}</span>` : ''}
+        ${owner ? `<span class="badge badge-muted" title="${escapeHtml(t('card.ownerTitle'))}">@${escapeHtml(owner)}</span>` : ''}
         <span class="run-indicator">
           <span class="run-dot ${runDotClass}"></span>
-          <span>${runs.length > 0 ? `${runs.length} 次会话` : '未关联会话'}</span>
+          <span>${escapeHtml(runs.length > 0 ? t('card.runsCount', { count: runs.length }) : t('card.noRuns'))}</span>
         </span>
         ${task.commitHash ? `<span class="chip">${escapeHtml(task.commitHash.slice(0, 7))}</span>` : ''}
       </div>
@@ -2435,18 +2614,18 @@ function renderKanbanStage(feature: FeatureRecord): void {
               <div class="kanban-col-head">
                 <div class="col-title-wrap">
                   <span class="status-dot dot-${status}"></span>
-                  <span>${STATUS_META[status].label}</span>
+                  <span>${escapeHtml(getTaskStatusLabel(status))}</span>
                 </div>
                 <div style="display:flex;align-items:center;gap:4px;">
                   <span class="badge badge-muted">${colTasks.length}</span>
-                  <button class="btn btn-sm btn-ghost" data-add-in-col="${status}" title="在此列新建任务">+</button>
+                  <button class="btn btn-sm btn-ghost" data-add-in-col="${status}" title="${escapeHtml(t('kanban.addInColumnTitle'))}">+</button>
                 </div>
               </div>
               <div class="kanban-cards">
                 ${
                   colTasks.length > 0
                     ? colTasks.map((task) => renderTaskCardHtml(task, getRunsForTask(task.id))).join('')
-                    : `<div class="drop-hint">拖入任务到此阶段</div>`
+                    : `<div class="drop-hint">${escapeHtml(t('kanban.dropHint'))}</div>`
                 }
               </div>
             </div>
@@ -2553,8 +2732,8 @@ function renderTimelineStage(feature: FeatureRecord): void {
 
   if (featureTasks.length === 0) {
     stage.innerHTML = state.releaseFilter
-      ? `<div class="empty-state">当前故事线在版本 <strong>${escapeHtml(state.releaseFilter)}</strong> 下暂无迭代记录。 <button id="btn-empty-clear-release" class="btn btn-sm btn-ghost">清除版本筛选</button></div>`
-      : `<div class="empty-state">这条 Storyline 还没有迭代记录，点右上角“+ 新建迭代”开始。</div>`;
+      ? `<div class="empty-state">${t('timeline.emptyForRelease', { release: `<strong>${escapeHtml(state.releaseFilter)}</strong>` })} <button id="btn-empty-clear-release" class="btn btn-sm btn-ghost">${escapeHtml(t('timeline.clearReleaseFilter'))}</button></div>`
+      : `<div class="empty-state">${escapeHtml(t('timeline.emptyNoTasks'))}</div>`;
     stage.querySelector('#btn-empty-clear-release')?.addEventListener('click', () => {
       state.releaseFilter = '';
       state.selectedTaskId = null;
@@ -2575,20 +2754,20 @@ function renderTimelineStage(feature: FeatureRecord): void {
               <div class="timeline-head">
                 <strong>${escapeHtml(task.title)}</strong>
                 <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-                  <span class="badge badge-muted">${STATUS_META[task.status].short}</span>
+                  <span class="badge badge-muted">${escapeHtml(getTaskStatusShort(task.status))}</span>
                   <span class="badge badge-accent">${escapeHtml(task.assignee)}</span>
-                  ${release ? `<span class="badge release-badge" title="版本">${escapeHtml(release)}</span>` : ''}
-                  ${task.owner.trim() ? `<span class="badge badge-muted" title="负责人">@${escapeHtml(task.owner.trim())}</span>` : ''}
+                  ${release ? `<span class="badge release-badge" title="${escapeHtml(t('card.releaseTitle'))}">${escapeHtml(release)}</span>` : ''}
+                  ${task.owner.trim() ? `<span class="badge badge-muted" title="${escapeHtml(t('card.ownerTitle'))}">@${escapeHtml(task.owner.trim())}</span>` : ''}
                   ${task.commitHash ? `<span class="chip">${escapeHtml(task.commitHash)}</span>` : ''}
                 </div>
               </div>
               ${task.description ? `<div style="margin-top:4px;color:var(--text-2);font-size:12px;">${escapeHtml(task.description)}</div>` : ''}
               ${task.summary ? `<div class="timeline-summary">${escapeHtml(task.summary)}</div>` : ''}
               <div style="margin-top:8px;font-size:11.5px;color:var(--text-2);">
-                关联会话 (L3): ${
+                ${escapeHtml(t('timeline.linkedRunsLabel'))}${
                   runs.length > 0
-                    ? runs.map((r) => `<span class="chip">${escapeHtml(r.conversationTitle || r.conversationId.slice(0, 12))} · ${RUN_STATUS_LABELS[r.status]}</span>`).join(' ')
-                    : '暂无'
+                    ? runs.map((r) => `<span class="chip">${escapeHtml(r.conversationTitle || r.conversationId.slice(0, 12))} · ${escapeHtml(getRunStatusLabel(r.status))}</span>`).join(' ')
+                    : escapeHtml(t('common.none'))
                 }
               </div>
             </div>
@@ -2625,7 +2804,8 @@ function renderTaskDrawer(): void {
 
   const runs = getRunsForTask(task.id);
   const statusOptions = ALL_STATUSES.map(
-    (s) => `<option value="${s}" ${s === task.status ? 'selected' : ''}>${STATUS_META[s].label}</option>`,
+    (s) =>
+      `<option value="${s}" ${s === task.status ? 'selected' : ''}>${escapeHtml(getTaskStatusLabel(s))}</option>`,
   ).join('');
   const assigneeOptions = ASSIGNEES.map(
     (a) => `<option value="${a}" ${a === task.assignee ? 'selected' : ''}>${a}</option>`,
@@ -2644,28 +2824,28 @@ function renderTaskDrawer(): void {
         <h3 style="margin:0;font-size:15px;">${escapeHtml(task.title)}</h3>
       </div>
       <div style="display:flex;gap:6px;">
-        <button id="d-edit-task" class="btn btn-sm">编辑</button>
-        <button id="d-close" class="btn btn-sm btn-ghost">关闭</button>
+        <button id="d-edit-task" class="btn btn-sm">${escapeHtml(t('common.edit'))}</button>
+        <button id="d-close" class="btn btn-sm btn-ghost">${escapeHtml(t('common.close'))}</button>
       </div>
     </div>
 
     <div class="drawer-section">
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <label style="font-size:11.5px;color:var(--text-2);display:flex;align-items:center;gap:6px;">
-          阶段
+          ${escapeHtml(t('drawer.status'))}
           <select id="d-status" class="inline-select">${statusOptions}</select>
         </label>
         <label style="font-size:11.5px;color:var(--text-2);display:flex;align-items:center;gap:6px;">
-          指派
+          ${escapeHtml(t('drawer.assignee'))}
           <select id="d-assignee" class="inline-select">${assigneeOptions}</select>
         </label>
         <label style="font-size:11.5px;color:var(--text-2);display:flex;align-items:center;gap:6px;">
-          负责人
-          <input id="d-owner" class="inline-input" placeholder="未指定" value="${escapeHtml(task.owner)}" />
+          ${escapeHtml(t('drawer.owner'))}
+          <input id="d-owner" class="inline-input" placeholder="${escapeHtml(t('drawer.ownerPlaceholder'))}" value="${escapeHtml(task.owner)}" />
         </label>
         <label style="font-size:11.5px;color:var(--text-2);display:flex;align-items:center;gap:6px;">
-          版本
-          <input id="d-release" class="inline-input" list="drawer-release-suggestions" placeholder="可选，如 v7.1.0" value="${escapeHtml(task.release ?? '')}" />
+          ${escapeHtml(t('drawer.release'))}
+          <input id="d-release" class="inline-input" list="drawer-release-suggestions" placeholder="${escapeHtml(t('drawer.releasePlaceholder'))}" value="${escapeHtml(task.release ?? '')}" />
           <datalist id="drawer-release-suggestions">${releaseDatalist}</datalist>
         </label>
       </div>
@@ -2673,25 +2853,25 @@ function renderTaskDrawer(): void {
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
         ${
           isBrowserMode
-            ? `<button id="d-preview-pack" class="btn btn-sm">预览 Context Pack</button>`
-            : `<button id="d-launch" class="btn btn-sm btn-primary" ${state.canSendMessage ? '' : 'disabled title="仅在右侧 Aux Pane / 对话内可用"'}>新开迭代会话</button>
-               <button id="d-attach" class="btn btn-sm" ${state.canUpdateContext ? '' : 'disabled title="仅在右侧 Aux Pane / 对话内可用"'}>挂载上下文</button>
-               <button id="d-ai-summary" class="btn btn-sm">AI 自动沉淀</button>`
+            ? `<button id="d-preview-pack" class="btn btn-sm">${escapeHtml(t('drawer.previewPack'))}</button>`
+            : `<button id="d-launch" class="btn btn-sm btn-primary" ${state.canSendMessage ? '' : `disabled title="${escapeHtml(t('banner.auxOnlyTitle'))}"`}>${escapeHtml(t('drawer.startIteration'))}</button>
+               <button id="d-attach" class="btn btn-sm" ${state.canUpdateContext ? '' : `disabled title="${escapeHtml(t('banner.auxOnlyTitle'))}"`}>${escapeHtml(t('drawer.mountContext'))}</button>
+               <button id="d-ai-summary" class="btn btn-sm">${escapeHtml(t('drawer.aiPrecipitate'))}</button>`
         }
-        <button id="d-delete" class="btn btn-sm btn-danger">删除任务</button>
+        <button id="d-delete" class="btn btn-sm btn-danger">${escapeHtml(t('drawer.deleteTask'))}</button>
       </div>
     </div>
 
     <div class="drawer-section">
       <div class="drawer-section-head">
-        <span class="section-label">迭代产出摘要</span>
+        <span class="section-label">${escapeHtml(t('drawer.summarySection'))}</span>
         <div style="display:flex;align-items:center;gap:6px;">
           ${task.commitHash ? `<span class="chip">commit: ${escapeHtml(task.commitHash)}</span>` : ''}
-          <button id="d-manual-summary" class="btn btn-sm btn-ghost">手动编辑</button>
+          <button id="d-manual-summary" class="btn btn-sm btn-ghost">${escapeHtml(t('drawer.editManually'))}</button>
         </div>
       </div>
       <div style="color:${task.summary ? 'var(--text-1)' : 'var(--text-3)'};white-space:pre-wrap;font-size:12px;">
-        ${escapeHtml(task.summary || '尚未记录摘要。完成开发或拖入 In Review 时建议沉淀，供后续迭代继承。')}
+        ${escapeHtml(task.summary || t('drawer.emptySummary'))}
       </div>
     </div>
 
@@ -2699,15 +2879,15 @@ function renderTaskDrawer(): void {
       <div class="drawer-section-head">
         <div style="display:flex;align-items:center;gap:6px;">
           <span class="layer-tag">L3</span>
-          <span class="section-label">关联会话记录 (Runs · ${runs.length})</span>
+          <span class="section-label">${escapeHtml(t('drawer.runsSection', { count: runs.length }))}</span>
         </div>
         <div style="display:flex;gap:4px;">
           ${
             isBrowserMode
               ? ''
-              : `<button id="d-sync-runs" class="btn btn-sm btn-ghost" title="向本地宿主查询 running 会话最新状态">同步</button>`
+              : `<button id="d-sync-runs" class="btn btn-sm btn-ghost" title="${escapeHtml(t('drawer.syncRunsTitle'))}">${escapeHtml(t('drawer.syncRunsShort'))}</button>`
           }
-          <button id="d-link-run" class="btn btn-sm">+ 关联会话</button>
+          <button id="d-link-run" class="btn btn-sm">${escapeHtml(t('drawer.linkRun'))}</button>
         </div>
       </div>
       ${
@@ -2715,8 +2895,9 @@ function renderTaskDrawer(): void {
           ? runs
               .map((run) => {
                 const local = isLocalRun(run);
-                const remoteOwnerLabel = run.ownerId || run.machineId || '远端';
+                const remoteOwnerLabel = run.ownerId || run.machineId || t('drawer.remoteFallback');
                 const remoteTooltip = [run.ownerId, run.machineId].filter(Boolean).join(' @ ');
+                const remoteBadgeTitle = t('drawer.remoteRunTooltip', { info: remoteTooltip });
                 return `
                   <div class="run-row">
                     <div class="run-info">
@@ -2724,12 +2905,12 @@ function renderTaskDrawer(): void {
                         run.conversationTitle
                           ? `<div class="run-title-row">
                                <span class="run-conv-title" title="${escapeHtml(run.conversationTitle)}">${escapeHtml(run.conversationTitle)}</span>
-                               ${!local ? `<span class="badge badge-muted run-remote-badge" title="非本机/非本人会话（${escapeHtml(remoteTooltip)}），无法在本机直接打开">@${escapeHtml(remoteOwnerLabel)}</span>` : ''}
+                               ${!local ? `<span class="badge badge-muted run-remote-badge" title="${escapeHtml(remoteBadgeTitle)}">@${escapeHtml(remoteOwnerLabel)}</span>` : ''}
                              </div>
                              <span class="run-note" title="${escapeHtml(run.conversationId)}">${escapeHtml(run.conversationId.slice(0, 8))}${run.note ? ` · ${escapeHtml(run.note)}` : ''}</span>`
                           : `<div class="run-title-row">
                                <span class="run-conv-id" title="${escapeHtml(run.conversationId)}">${escapeHtml(run.conversationId)}</span>
-                               ${!local ? `<span class="badge badge-muted run-remote-badge" title="非本机/非本人会话（${escapeHtml(remoteTooltip)}），无法在本机直接打开">@${escapeHtml(remoteOwnerLabel)}</span>` : ''}
+                               ${!local ? `<span class="badge badge-muted run-remote-badge" title="${escapeHtml(remoteBadgeTitle)}">@${escapeHtml(remoteOwnerLabel)}</span>` : ''}
                              </div>
                              ${run.note ? `<span class="run-note">${escapeHtml(run.note)}</span>` : ''}`
                       }
@@ -2737,25 +2918,23 @@ function renderTaskDrawer(): void {
                     <div class="run-actions">
                       ${
                         local || isBrowserMode
-                          ? `<button class="btn btn-sm btn-ghost" data-copy-conv="${escapeHtml(run.conversationId)}" title="复制会话 ID">复制 ID</button>`
+                          ? `<button class="btn btn-sm btn-ghost" data-copy-conv="${escapeHtml(run.conversationId)}" title="${escapeHtml(t('drawer.copyIdTitle'))}">${escapeHtml(t('drawer.copyId'))}</button>`
                           : ''
                       }
-                      <select class="inline-select" data-run-status="${escapeHtml(run.id)}" title="会话执行状态">
+                      <select class="inline-select" data-run-status="${escapeHtml(run.id)}" title="${escapeHtml(t('drawer.runStatusTitle'))}">
                         ${RUN_STATUS_OPTIONS.map(
-                          (rs) => `<option value="${rs}" ${rs === run.status ? 'selected' : ''}>${RUN_STATUS_LABELS[rs]}</option>`,
+                          (rs) => `<option value="${rs}" ${rs === run.status ? 'selected' : ''}>${escapeHtml(getRunStatusLabel(rs))}</option>`,
                         ).join('')}
                       </select>
-                      <button class="btn btn-sm btn-danger" data-delete-run="${escapeHtml(run.id)}" title="解除关联">×</button>
+                      <button class="btn btn-sm btn-danger" data-delete-run="${escapeHtml(run.id)}" title="${escapeHtml(t('drawer.unlinkRunTitle'))}">×</button>
                     </div>
                   </div>
                 `;
               })
               .join('')
-          : `<div style="color:var(--text-3);font-size:12px;">${
-              isBrowserMode
-                ? '暂无关联会话。点击上方“+ 关联会话”手动绑定。'
-                : '暂无关联会话。点击上方“新开迭代会话”会自动绑定。'
-            }</div>`
+          : `<div style="color:var(--text-3);font-size:12px;">${escapeHtml(
+              isBrowserMode ? t('drawer.emptyRunsBrowser') : t('drawer.emptyRunsHost'),
+            )}</div>`
       }
     </div>
   `;
@@ -2786,7 +2965,7 @@ function renderTaskDrawer(): void {
       assignee: val,
       expectedVersion: task.version,
     });
-    if (res) showToastMessage(`已指派给 ${val}`);
+    if (res) showToastMessage(t('drawer.toastAssigned', { assignee: val }));
   });
   drawer.querySelector('#d-owner')?.addEventListener('change', async (e) => {
     const val = (e.target as HTMLInputElement).value.trim();
@@ -2796,7 +2975,11 @@ function renderTaskDrawer(): void {
       owner: val,
       expectedVersion: task.version,
     });
-    if (res) showToastMessage(val ? `已设置负责人：${val}` : '已清空负责人');
+    if (res) {
+      showToastMessage(
+        val ? t('drawer.toastOwnerSet', { owner: val }) : t('drawer.toastOwnerCleared'),
+      );
+    }
   });
   drawer.querySelector('#d-release')?.addEventListener('change', async (e) => {
     const val = (e.target as HTMLInputElement).value.trim();
@@ -2806,7 +2989,11 @@ function renderTaskDrawer(): void {
       release: val,
       expectedVersion: task.version,
     });
-    if (res) showToastMessage(val ? `已设置版本：${val}` : '已清空版本');
+    if (res) {
+      showToastMessage(
+        val ? t('drawer.toastReleaseSet', { release: val }) : t('drawer.toastReleaseCleared'),
+      );
+    }
   });
   drawer.querySelector('#d-preview-pack')?.addEventListener('click', () => {
     void openContextPackPreviewModal(feature, task);
@@ -2831,20 +3018,27 @@ function renderTaskDrawer(): void {
   });
   drawer.querySelector('#d-delete')?.addEventListener('click', () => {
     openConfirmDangerModal({
-      title: '确认删除迭代任务？',
-      bodyHtml: `将永久删除任务 <strong>${escapeHtml(task.title)}</strong> 及其下 <strong>${runs.length}</strong> 条关联会话记录。`,
-      confirmLabel: '确认删除',
+      title: t('drawer.deleteTaskTitle'),
+      bodyHtml: t('drawer.deleteTaskBody', {
+        title: `<strong>${escapeHtml(task.title)}</strong>`,
+        count: `<strong>${runs.length}</strong>`,
+      }),
+      confirmLabel: t('common.confirmDelete'),
       onConfirm: async () => {
         state.selectedTaskId = null;
         await invokeStorylineTool('delete_task', { taskId: task.id });
-        showToastMessage('已删除任务');
+        showToastMessage(t('drawer.toastTaskDeleted'));
       },
     });
   });
 
   drawer.querySelectorAll<HTMLButtonElement>('[data-copy-conv]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      void copyTextToClipboard(btn.dataset.copyConv!, '已复制会话 ID', '复制会话 ID');
+      void copyTextToClipboard(
+        btn.dataset.copyConv!,
+        t('drawer.toastCopiedConvId'),
+        t('drawer.copyIdTitle'),
+      );
     });
   });
   drawer.querySelectorAll<HTMLSelectElement>('[data-run-status]').forEach((select) => {
@@ -2857,14 +3051,18 @@ function renderTaskDrawer(): void {
         status: nextRunStatus,
         expectedVersion: targetRun?.version,
       });
-      if (res) showToastMessage(`会话状态已更新为「${RUN_STATUS_LABELS[nextRunStatus]}」`);
+      if (res) {
+        showToastMessage(
+          t('drawer.toastRunStatusUpdated', { status: getRunStatusLabel(nextRunStatus) }),
+        );
+      }
     });
   });
   drawer.querySelectorAll<HTMLButtonElement>('[data-delete-run]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const runId = btn.dataset.deleteRun!;
       await invokeStorylineTool('delete_run', { runId });
-      showToastMessage('已解除会话关联');
+      showToastMessage(t('drawer.toastRunUnlinked'));
     });
   });
 }
@@ -2874,12 +3072,10 @@ function renderStorylineApp(): void {
   if (badge) {
     if (isBrowserMode) {
       const actorLabel = state.actor?.displayName;
-      badge.textContent = actorLabel ? `Web · ${actorLabel}` : 'Web 独立模式';
+      badge.textContent = actorLabel ? `Web · ${actorLabel}` : t('surface.webStandalone');
       badge.className = 'badge badge-accent';
     } else {
-      badge.textContent = state.canSendMessage
-        ? 'Aux Pane（支持直启会话）'
-        : 'Global 全页';
+      badge.textContent = state.canSendMessage ? t('surface.auxPane') : t('surface.global');
       badge.className = state.canSendMessage ? 'badge badge-accent' : 'badge badge-muted';
     }
   }
@@ -2905,9 +3101,17 @@ function renderStorylineApp(): void {
 }
 
 async function initializeStorylineApp(): Promise<void> {
+  applyStaticShellTranslations();
+  const initialBadge = document.getElementById('surface-badge');
+  if (initialBadge) initialBadge.textContent = t('topbar.connecting');
+  renderTopbarSyncStatus();
+
   document.getElementById('btn-toggle-rail')?.addEventListener('click', () => {
     state.railCollapsed = !state.railCollapsed;
     renderStorylineApp();
+  });
+  document.getElementById('btn-toggle-locale')?.addEventListener('click', () => {
+    toggleUiLocale();
   });
   document.getElementById('btn-sync-settings')?.addEventListener('click', () => {
     if (isBrowserMode) {
@@ -3026,7 +3230,7 @@ async function initializeStorylineApp(): Promise<void> {
 
   app.ontoolinput = () => {
     const badge = document.getElementById('surface-badge');
-    if (badge) badge.textContent = '加载中…';
+    if (badge) badge.textContent = t('topbar.loading');
   };
 
   app.ontoolresult = (result) => {

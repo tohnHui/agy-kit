@@ -999,6 +999,13 @@ body {
   gap: 6px;
 }
 
+.locale-toggle-btn {
+  font-weight: 600;
+  min-width: 34px;
+  padding-inline: 7px;
+  letter-spacing: 0.02em;
+}
+
 .sync-status-dot {
   width: 7px;
   height: 7px;
