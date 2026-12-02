@@ -23,7 +23,7 @@
     {
       "name": "storyline",
       "version": "0.1.0",
-      "description": "Storyline：以功能故事线串联多轮迭代与 AI 会话，沉淀 Context Pack，解决新会话断片问题。",
+      "description": "Storyline：功能故事线看板与 Context Pack MCP App，支持本地私有/自建同步共存、独立浏览器网页版、产品版本快速筛选、中英双语与 Codex 互通。",
       "source": {
         "url": "https://github.com/tohnHui/agy-kit/tree/main/plugins/storyline"
       }
