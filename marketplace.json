@@ -19,6 +19,14 @@
       "source": {
         "url": "https://github.com/tohnHui/agy-kit/tree/main/plugins/agy-insights"
       }
+    },
+    {
+      "name": "storyline",
+      "version": "0.1.0",
+      "description": "Storyline：以功能故事线串联多轮迭代与 AI 会话，沉淀 Context Pack，解决新会话断片问题。",
+      "source": {
+        "url": "https://github.com/tohnHui/agy-kit/tree/main/plugins/storyline"
+      }
     }
   ]
 }

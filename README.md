@@ -10,6 +10,7 @@ Personal open-source toolkit & plugin marketplace for **Google Antigravity CLI (
 | :--- | :--- | :--- |
 | **`agy-hud`** | [`plugins/agy-hud`](./plugins/agy-hud) | Zero-dependency modular statusline HUD (model, context/quota bars, cache hit rate, session title, directory, Git branch/commit/dirty state, transcript activity & step progress). |
 | **`agy-insights`** | [`plugins/agy-insights`](./plugins/agy-insights) | Local-first session analytics & 3-stage AI insights report generator (`report.html` + `report.json`) via local `agy -p --json-schema`, with `/insights` skill. |
+| **`storyline`** | [`plugins/storyline`](./plugins/storyline) | MCP App plugin organizing work into `Storyline (L1) -> Iteration Task (L2) -> Conversation Run (L3)` with a draggable Kanban/timeline UI, Context Pack injection, AI iteration summary precipitation, and shared-store Codex MCP interoperability. |
 
 ## Quick Start / 快速上手
 
