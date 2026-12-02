@@ -5,9 +5,9 @@
 [![MCP Compatible](https://img.shields.io/badge/MCP-Antigravity%20%26%20Codex-6366f1.svg)](https://modelcontextprotocol.io/)
 [![i18n](https://img.shields.io/badge/UI-中文%20%7C%20English-0ea5e9.svg)](#included-plugins--插件一览)
 
-**Production-ready plugins & MCP apps for Google Antigravity (`agy`) and Codex** — featuring a zero-dependency statusline HUD, local-first session insights, and **Storyline**, a cross-session Kanban & Context Pack MCP App with optional self-hosted sync server and standalone Web UI.
+**Stop losing context across AI coding sessions.** Every time you start a new chat on a multi-iteration feature, AI forgets past decisions and you repeat the same background — **agy-kit** fixes that with **Storyline** (feature Kanban + auto Context Pack + self-hosted sync & Web UI), alongside a zero-dependency **Statusline HUD** and local-first **Session Insights** for **Google Antigravity (`agy`) & Codex**.
 
-面向 **Google Antigravity (`agy`) 与 Codex** 的开源插件与 MCP 工具集：内置零依赖终端状态栏 HUD、本地优先会话洞察报告，以及解决多轮 AI 迭代上下文断片的 **Storyline**（支持本地私有 + 自建服务同步共存、独立浏览器网页版、中英双语）。
+**解决 AI 编程多轮迭代“新开会话就失忆、反复重述背景与约束”的痛点。**面向 **Google Antigravity (`agy`) 与 Codex** 的开源插件与 MCP 工具集：核心 **Storyline** 以功能故事线沉淀规格、决策与历史摘要，一键注入 Context Pack（支持本地私有 + 自建同步共存、独立浏览器网页版、中英双语），同时内置零依赖终端状态栏 HUD 与本地会话洞察报告。
 
 ![Storyline Kanban & Web UI Preview](./plugins/storyline/assets/preview-board-en.png)
 
