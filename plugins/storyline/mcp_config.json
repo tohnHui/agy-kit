@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "storyline": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/dist/server.mjs",
+        "--data-dir=${PLUGIN_DATA}"
+      ],
+      "env": {
+        "FEATURE_BOARD_APP_HTML": "${PLUGIN_ROOT}/dist/app.html"
+      }
+    }
+  }
+}

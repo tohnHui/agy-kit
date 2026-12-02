@@ -1,0 +1,12 @@
+{
+  "name": "storyline",
+  "displayName": "Storyline",
+  "version": "1.0.0",
+  "description": "Storyline：以功能故事线串联多轮迭代与 AI 会话，沉淀 Context Pack，解决新会话断片问题。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 Storyline 查看当前功能主线与迭代进度",
+    "在 Storyline 中新建一条功能故事线和 v1 迭代任务",
+    "总结本次迭代改动并写回 Storyline"
+  ]
+}
