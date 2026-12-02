@@ -9,6 +9,8 @@
 
 面向 **Google Antigravity (`agy`) 与 Codex** 的开源插件与 MCP 工具集：内置零依赖终端状态栏 HUD、本地优先会话洞察报告，以及解决多轮 AI 迭代上下文断片的 **Storyline**（支持本地私有 + 自建服务同步共存、独立浏览器网页版、中英双语）。
 
+![Storyline Kanban & Web UI Preview](./plugins/storyline/assets/preview-board-en.png)
+
 ---
 
 ## Included Plugins / 插件一览

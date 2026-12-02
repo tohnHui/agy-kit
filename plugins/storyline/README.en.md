@@ -4,6 +4,8 @@
 
 **Stop losing context across AI coding sessions.** Storyline is an MCP App plugin for **Google Antigravity (`agy`)**, **Codex**, and **standalone web browsers** that links long-lived feature dossiers, draggable iteration Kanban tasks, and AI conversation runs — automatically building compact Context Packs so every new session starts with full architectural continuity.
 
+![Storyline Board & Web UI Preview](./assets/preview-board-en.png)
+
 ## Key Capabilities
 
 - **Three-Layer Structure**

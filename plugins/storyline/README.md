@@ -4,6 +4,8 @@
 
 Antigravity MCP App 插件：以**功能故事线（Storyline）**串联多轮迭代任务与 AI 会话，自动沉淀与注入 Context Pack，解决新开会话上下文断片问题。支持本地私有 + 自建服务共享共存、脱离 Antigravity 的独立浏览器网页版、Codex 互通与中英双语界面。
 
+![Storyline 界面预览（中文）](./assets/preview-board-zh.png)
+
 ## 核心能力
 
 - **三层结构管理**
