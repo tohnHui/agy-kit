@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Storyline</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div id="app-root">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="btn-toggle-rail" class="btn btn-sm btn-ghost" title="折叠或展开左侧故事线栏">☰</button>
+          <span class="brand-dot"></span>
+          <span class="brand">Storyline</span>
+          <span id="surface-badge" class="badge badge-muted">连接中…</span>
+        </div>
+        <div class="topbar-actions">
+          <button id="btn-sync-settings" class="btn btn-sm btn-ghost sync-status-btn" title="配置远端共享同步服务器">
+            <span id="sync-status-dot" class="sync-status-dot sync-dot-local"></span>
+            <span id="sync-status-label">仅本地</span>
+          </button>
+          <button id="btn-sync-runs" class="btn btn-sm btn-ghost" title="同步运行中会话的最新状态">同步会话</button>
+          <button id="btn-backup" class="btn btn-sm btn-ghost" title="导出或导入 JSON 备份">备份</button>
+          <button id="btn-refresh" class="btn btn-sm btn-ghost" title="重新从服务端拉取最新状态">刷新</button>
+          <button id="btn-new-feature" class="btn btn-sm btn-primary">+ 新建故事线</button>
+        </div>
+      </header>
+
+      <!-- Compact Storyline Switcher for Aux Pane / collapsed rail -->
+      <div id="compact-switcher" class="compact-switcher hidden">
+        <span class="layer-tag">L1</span>
+        <select id="compact-scope-filter" class="inline-select compact-scope-select hidden" title="按存储范围筛选">
+          <option value="all">全部</option>
+          <option value="local">本地</option>
+          <option value="remote">共享</option>
+        </select>
+        <select id="compact-release-filter" class="inline-select compact-release-select hidden" title="按版本筛选">
+          <option value="">全部版本</option>
+        </select>
+        <select id="compact-feature-select" class="inline-select compact-select"></select>
+        <label class="compact-archive-toggle">
+          <input id="compact-show-archived" type="checkbox" />
+          <span>含归档</span>
+        </label>
+      </div>
+
+      <div id="workspace" class="workspace">
+        <!-- Layer 1: Storylines -->
+        <aside id="storyline-rail" class="storyline-rail">
+          <div class="rail-header">
+            <span class="layer-tag">L1</span>
+            <span class="section-label">功能故事线</span>
+            <button id="btn-toggle-archived" class="btn btn-sm btn-ghost rail-archive-btn" title="显示或隐藏已归档故事线">归档 (0)</button>
+          </div>
+          <div class="rail-controls">
+            <input id="rail-search" class="rail-input" placeholder="搜索故事线 / 产品…" />
+            <div id="rail-scope-filter" class="scope-filter-group" role="tablist" aria-label="存储范围筛选">
+              <button type="button" class="scope-filter-pill active" data-scope-filter="all">全部</button>
+              <button type="button" class="scope-filter-pill" data-scope-filter="local">本地</button>
+              <button type="button" class="scope-filter-pill" data-scope-filter="remote">共享</button>
+            </div>
+            <div class="rail-filter-row">
+              <select id="rail-project-filter" class="inline-select rail-select" title="按产品筛选">
+                <option value="">全部产品</option>
+              </select>
+              <select id="rail-release-filter" class="inline-select rail-select" title="按版本筛选">
+                <option value="">全部版本</option>
+              </select>
+            </div>
+          </div>
+          <div id="feature-list" class="feature-list"></div>
+        </aside>
+
+        <!-- Layer 2: Draggable Workflow Board / Timeline -->
+        <main class="main-stage">
+          <div id="offline-banner" class="offline-banner hidden"></div>
+          <section id="storyline-banner" class="storyline-banner"></section>
+          <section id="board-stage" class="board-stage"></section>
+        </main>
+      </div>
+
+      <!-- Layer 2 + 3: Slide-over Task & Run Detail Drawer -->
+      <div id="drawer-backdrop" class="drawer-backdrop hidden">
+        <aside id="task-drawer" class="task-drawer"></aside>
+      </div>
+
+      <!-- Modal Dialog -->
+      <div id="modal-backdrop" class="modal-backdrop hidden">
+        <div id="modal-dialog" class="modal-dialog"></div>
+      </div>
+
+      <div id="toast" class="toast hidden"></div>
+    </div>
+
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
