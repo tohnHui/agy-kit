@@ -6,6 +6,13 @@ import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mc
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { searchHostConversations, syncActiveRunsWithHost } from './conversationSync.js';
+import { generateBackgroundIterationSummary } from './backgroundSummarizer.js';
+import {
+  applyConversationAssignments,
+  dismissLocalConversations,
+  listUnlinkedLocalConversations,
+  suggestConversationAssignmentsWithAgy,
+} from './conversationDiscovery.js';
 import { CompositeBoardStore } from './compositeStore.js';
 import { VersionConflictError } from './storeInterface.js';
 import { ASSIGNEE_KINDS, RUN_STATUSES, STORAGE_SCOPES, TASK_STATUSES } from './types.js';
@@ -402,7 +409,7 @@ server.registerTool(
   {
     title: 'Get Feature Context Pack',
     description:
-      'Build a compact Markdown Context Pack (spec, decisions, key files, and recent iteration summaries) for starting a new iteration.',
+      'Build a compact Markdown Context Pack (spec, decisions, key files, and recent iteration summaries) for starting a new iteration. Supports mode="index" for progressive disclosure.',
     inputSchema: {
       featureId: z.string().min(1),
       focusTaskId: z.string().optional(),
@@ -413,17 +420,105 @@ server.registerTool(
         .max(100)
         .optional()
         .describe('Max completed tasks to include (default 5; 0 means all)'),
+      mode: z
+        .enum(['full', 'index'])
+        .optional()
+        .describe('Context pack verbosity: "full" (default) or "index" (compact 1-line iteration index)'),
     },
   },
-  async ({ featureId, focusTaskId, maxDoneTasks }) => {
-    const markdown = await store.buildFeatureContextPack(featureId, focusTaskId, maxDoneTasks ?? 5);
+  async ({ featureId, focusTaskId, maxDoneTasks, mode }) => {
+    const resolvedMode = mode ?? 'full';
+    const markdown = await store.buildFeatureContextPack(
+      featureId,
+      focusTaskId,
+      maxDoneTasks ?? 5,
+      resolvedMode,
+    );
     return {
       content: [{ type: 'text', text: markdown }],
       structuredContent: {
         featureId,
+        mode: resolvedMode,
         resourceUri: `feature://context/${featureId}`,
         markdown,
       },
+    };
+  },
+);
+
+server.registerTool(
+  'get_task_detail',
+  {
+    title: 'Get Task Detail',
+    description:
+      'Fetch full details of a single iteration Task, including its parent Feature and linked Conversation Runs.',
+    inputSchema: {
+      taskId: z.string().min(1),
+    },
+  },
+  async ({ taskId }) => {
+    const detail = await store.getTaskDetail(taskId);
+    const { task, feature, runs } = detail;
+    const lines = [
+      `# [${task.status}] ${task.title}`,
+      `- Task ID: \`${task.id}\` | Feature: **${feature.title}** (\`${feature.id}\`)`,
+      `- Assignee: \`${task.assignee}\`${task.owner ? ` | Owner: \`${task.owner}\`` : ''}${task.release ? ` | Release: \`${task.release}\`` : ''}${task.commitHash ? ` | Commit: \`${task.commitHash}\`` : ''}`,
+      '',
+      '## 目标 (Description)',
+      task.description || '（暂无描述）',
+      '',
+      '## 迭代摘要 (Summary)',
+      task.summary || '（暂无摘要）',
+      '',
+      '## 关联会话 (Runs)',
+      ...(runs.length > 0
+        ? runs.map((run) =>
+            `- \`${run.conversationId}\` (${run.status})${run.conversationTitle ? ` — ${run.conversationTitle}` : ''}${run.note ? `: ${run.note}` : ''}`,
+          )
+        : ['- （暂无关联会话）']),
+    ];
+    return {
+      content: [{ type: 'text', text: lines.join('\n') }],
+      structuredContent: detail as unknown as Record<string, unknown>,
+    };
+  },
+);
+
+server.registerTool(
+  'search_storyline',
+  {
+    title: 'Search Storyline',
+    description:
+      'Search across Storyline Features and Iteration Tasks by keywords, with optional project, release, scope, and limit filters.',
+    inputSchema: {
+      query: z.string().min(1).describe('Search keywords across features and tasks'),
+      project: z.string().optional(),
+      release: z.string().optional(),
+      scope: z.enum(['all', 'local', 'remote']).optional(),
+      limit: z.number().int().min(1).max(50).optional(),
+    },
+  },
+  async (args) => {
+    const hits = await store.searchStoryline(args);
+    const summaryText =
+      hits.length === 0
+        ? `No Storyline matches found for "${args.query}".`
+        : [
+            `Found ${hits.length} match(es) for "${args.query}":`,
+            ...hits.map((hit, idx) => {
+              if (hit.entityType === 'task') {
+                return `${idx + 1}. [task/${hit.status ?? 'todo'}] **${hit.taskTitle ?? ''}** (\`${hit.taskId ?? ''}\`) in ${hit.featureTitle} (\`${hit.featureId}\`)${hit.release ? ` | ${hit.release}` : ''} — ${hit.snippet}`;
+              }
+              return `${idx + 1}. [feature] **${hit.featureTitle}** (\`${hit.featureId}\`)${hit.project ? ` | ${hit.project}` : ''} — ${hit.snippet}`;
+            }),
+          ].join('\n');
+    return {
+      content: [{ type: 'text', text: summaryText }],
+      structuredContent: {
+        query: args.query,
+        total: hits.length,
+        hits,
+      } as unknown as Record<string, unknown>,
     };
   },
 );
@@ -694,6 +789,224 @@ server.registerTool(
           {
             type: 'text',
             text: `Published feature ${result.feature.id} (${result.tasks.length} tasks, ${result.runs.length} runs) to remote sync server.`,
+          },
+        ],
+        structuredContent: result as unknown as Record<string, unknown>,
+      };
+    }),
+);
+
+server.registerTool(
+  'generate_iteration_summary_draft',
+  {
+    title: 'Generate Iteration Summary Draft',
+    description:
+      'Run a headless background agy CLI call over linked conversation transcripts to draft an iteration summary, optionally auto-applying it to the task (app-only).',
+    inputSchema: {
+      taskId: z.string().min(1),
+      extraHint: z.string().optional(),
+      locale: z.enum(['zh', 'en']).optional(),
+      autoApply: z.boolean().optional(),
+      nextStatus: z.enum(TASK_STATUSES).optional(),
+      expectedVersion: z.number().int().min(1).optional(),
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  async (args) =>
+    executeMutatingToolHandler(async () => {
+      const result = await generateBackgroundIterationSummary({
+        store,
+        taskId: args.taskId,
+        extraHint: args.extraHint,
+        locale: args.locale,
+        dataDir,
+      });
+
+      if (result.available && result.draft && args.autoApply) {
+        const { task, feature, updatedRuns } = await store.recordIterationSummary({
+          taskId: args.taskId,
+          summary: result.draft.summary,
+          commitHash: result.draft.commitHash || undefined,
+          newDecisions: result.draft.newDecisions,
+          newKeyFiles: result.draft.newKeyFiles,
+          nextStatus: args.nextStatus,
+          expectedVersion: args.expectedVersion,
+        });
+        return {
+          content: [
+            {
+              type: 'text',
+              text: `Generated and applied iteration summary for ${task.id} (${task.status}) from ${result.usedConversationIds.length} conversation(s).`,
+            },
+          ],
+          structuredContent: {
+            ...result,
+            applied: true,
+            task,
+            feature,
+            updatedRuns,
+          } as unknown as Record<string, unknown>,
+        };
+      }
+
+      const summaryText = result.available
+        ? `Generated iteration summary draft for ${args.taskId} from ${result.usedConversationIds.length} conversation(s).`
+        : result.reason ?? 'Background iteration summarizer unavailable.';
+
+      return {
+        content: [{ type: 'text', text: summaryText }],
+        structuredContent: {
+          ...result,
+          applied: false,
+        } as unknown as Record<string, unknown>,
+      };
+    }),
+);
+
+server.registerTool(
+  'list_unlinked_conversations',
+  {
+    title: 'List Unlinked Local Conversations',
+    description:
+      'Scan local conversation_summaries.db and return recent non-noise, non-subagent conversations not yet linked or dismissed (app-only).',
+    inputSchema: {
+      limit: z.number().int().min(1).max(200).optional(),
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  async (args) => {
+    const result = await listUnlinkedLocalConversations({
+      store,
+      dataDir,
+      limit: args.limit,
+    });
+    const summaryText = result.available
+      ? `Found ${result.unlinked.length} unlinked local conversation(s).`
+      : result.reason ?? 'Local conversation discovery unavailable.';
+    return {
+      content: [{ type: 'text', text: summaryText }],
+      structuredContent: result as unknown as Record<string, unknown>,
+    };
+  },
+);
+
+server.registerTool(
+  'dismiss_unlinked_conversations',
+  {
+    title: 'Dismiss Unlinked Conversations',
+    description:
+      'Persistently ignore one or more local conversation IDs so they no longer appear in unlinked discovery (app-only).',
+    inputSchema: {
+      conversationIds: z.array(z.string().min(1)).min(1),
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  async ({ conversationIds }) => {
+    const totalDismissed = dismissLocalConversations(dataDir, conversationIds);
+    return {
+      content: [
+        {
+          type: 'text',
+          text: `Dismissed ${conversationIds.length} conversation(s) (${totalDismissed} total ignored).`,
+        },
+      ],
+      structuredContent: {
+        dismissedCount: conversationIds.length,
+        totalDismissed,
+      } as unknown as Record<string, unknown>,
+    };
+  },
+);
+
+server.registerTool(
+  'suggest_conversation_assignments',
+  {
+    title: 'Suggest Conversation Assignments',
+    description:
+      'Run a headless background agy CLI call to classify unlinked local conversations into existing features, new features, or skip (app-only).',
+    inputSchema: {
+      conversationIds: z.array(z.string()).optional(),
+      locale: z.enum(['zh', 'en']).optional(),
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  async (args) => {
+    const listed = await listUnlinkedLocalConversations({
+      store,
+      dataDir,
+      limit: 100,
+    });
+    if (!listed.available) {
+      const result = {
+        available: false,
+        suggestions: [],
+        reason: listed.reason,
+      };
+      return {
+        content: [{ type: 'text', text: listed.reason ?? 'Local conversation discovery unavailable.' }],
+        structuredContent: result as unknown as Record<string, unknown>,
+      };
+    }
+
+    const requestedIds =
+      args.conversationIds && args.conversationIds.length > 0
+        ? new Set(args.conversationIds.map((id) => id.trim()).filter(Boolean))
+        : null;
+    const targetConversations = requestedIds
+      ? listed.unlinked.filter((conv) => requestedIds.has(conv.id))
+      : listed.unlinked;
+
+    const result = await suggestConversationAssignmentsWithAgy({
+      store,
+      conversations: targetConversations,
+      locale: args.locale,
+    });
+    const summaryText = result.available
+      ? `Generated ${result.suggestions.length} conversation assignment suggestion(s).`
+      : result.reason ?? 'Background AI triage unavailable.';
+    return {
+      content: [{ type: 'text', text: summaryText }],
+      structuredContent: result as unknown as Record<string, unknown>,
+    };
+  },
+);
+
+server.registerTool(
+  'apply_conversation_assignments',
+  {
+    title: 'Apply Conversation Assignments',
+    description:
+      'Batch apply triage decisions: attach conversations to existing features, create new grouped features/tasks, or dismiss skipped conversations (app-only).',
+    inputSchema: {
+      assignments: z
+        .array(
+          z.object({
+            conversationId: z.string().min(1),
+            conversationTitle: z.string(),
+            action: z.enum(['attach_feature', 'new_feature', 'skip']),
+            featureId: z.string().optional(),
+            featureTitle: z.string().optional(),
+            project: z.string().optional(),
+            taskTitle: z.string().optional(),
+            taskStatus: z.enum(TASK_STATUSES).optional(),
+          }),
+        )
+        .min(1),
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  async ({ assignments }) =>
+    executeMutatingToolHandler(async () => {
+      const result = await applyConversationAssignments({
+        store,
+        dataDir,
+        assignments,
+      });
+      return {
+        content: [
+          {
+            type: 'text',
+            text: `Applied assignments: ${result.createdFeatures} feature(s), ${result.createdTasks} task(s), ${result.linkedRuns} linked run(s), ${result.dismissed} dismissed.`,
           },
         ],
         structuredContent: result as unknown as Record<string, unknown>,

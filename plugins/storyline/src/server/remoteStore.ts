@@ -3,15 +3,20 @@ import type {
   AssigneeKind,
   BoardSnapshot,
   BoardSnapshotQuery,
+  ContextPackMode,
   EntityType,
   FeatureRecord,
   RunRecord,
   RunStatus,
+  StorylineSearchFilter,
+  StorylineSearchHit,
+  TaskDetailResult,
   TaskRecord,
   TaskStatus,
 } from './types.js';
 import { type IBoardStore, VersionConflictError } from './storeInterface.js';
 import { normalizeSyncServerUrl } from './syncConfig.js';
+import { normalizeSearchLimit } from './storylineQuery.js';
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 5_000;
 
@@ -488,115 +493,44 @@ export class RemoteHttpBoardStore implements IBoardStore {
     featureId: string,
     focusTaskId?: string,
     maxDoneTasks = 5,
+    mode: ContextPackMode = 'full',
   ): Promise<string> {
-    const snapshot = await this.getBoardSnapshot({ featureId });
-    const feature = snapshot.features.find(
-      (item) => item.id === featureId && item.deletedAt === null,
+    const params = new URLSearchParams();
+    if (focusTaskId?.trim()) params.set('focusTaskId', focusTaskId.trim());
+    params.set('maxDoneTasks', String(maxDoneTasks));
+    params.set('mode', mode);
+    const { markdown } = await this.requestJson<{ featureId: string; markdown: string }>(
+      'GET',
+      `/api/v1/features/${encodeURIComponent(featureId)}/context-pack?${params.toString()}`,
     );
-    if (!feature) {
-      throw new Error(`Feature not found: ${featureId}`);
-    }
+    return markdown;
+  }
 
-    const allTasks = snapshot.tasks.filter(
-      (item) => item.featureId === featureId && item.deletedAt === null,
+  public async getTaskDetail(taskId: string): Promise<TaskDetailResult> {
+    const result = await this.requestJson<TaskDetailResult>(
+      'GET',
+      `/api/v1/tasks/${encodeURIComponent(taskId)}`,
     );
-    const activeTasks = allTasks
-      .filter((t) => t.status !== 'done')
-      .sort((a, b) => a.order - b.order || b.updatedAt.localeCompare(a.updatedAt));
-    const allDoneTasks = allTasks
-      .filter((t) => t.status === 'done')
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return {
+      task: tagRemoteTask(result.task),
+      feature: tagRemoteFeature(result.feature),
+      runs: (Array.isArray(result.runs) ? result.runs : []).map(tagRemoteRun),
+    };
+  }
 
-    let includedDoneTasks = allDoneTasks;
-    let omittedDoneCount = 0;
-    if (maxDoneTasks > 0 && allDoneTasks.length > maxDoneTasks) {
-      includedDoneTasks = allDoneTasks.slice(0, maxDoneTasks);
-      if (focusTaskId) {
-        const focusDone = allDoneTasks.find((t) => t.id === focusTaskId);
-        if (focusDone && !includedDoneTasks.some((t) => t.id === focusDone.id)) {
-          includedDoneTasks.push(focusDone);
-        }
-      }
-      omittedDoneCount = allDoneTasks.length - includedDoneTasks.length;
-    }
-
-    const tasksToRender = [...activeTasks, ...includedDoneTasks];
-
-    const runsByTask = new Map<string, RunRecord[]>();
-    for (const run of snapshot.runs) {
-      if (run.deletedAt !== null || run.featureId !== featureId) continue;
-      const list = runsByTask.get(run.taskId) ?? [];
-      list.push(run);
-      runsByTask.set(run.taskId, list);
-    }
-
-    const focusTask = focusTaskId
-      ? allTasks.find((item) => item.id === focusTaskId) ?? null
-      : null;
-
-    const lines: string[] = [
-      `# Storyline Context Pack: ${feature.title}`,
-      `- Feature ID: \`${feature.id}\`${feature.project ? ` | Project: \`${feature.project}\`` : ''}`,
-      ...(focusTask
-        ? [
-            `- 当前聚焦任务: **${focusTask.title}** (Task ID: \`${focusTask.id}\`, 状态: \`${focusTask.status}\`)`,
-          ]
-        : []),
-      '',
-      '## 当前规格说明 (Spec)',
-      feature.spec || '（暂无说明）',
-      '',
-      '## 关键设计决策与约束 (Decisions)',
-      ...(feature.decisions.length > 0
-        ? feature.decisions.map((decision) => `- ${decision}`)
-        : ['- （暂无记录）']),
-      '',
-      '## 核心文件清单 (Key Files)',
-      ...(feature.keyFiles.length > 0
-        ? feature.keyFiles.map((file) => `- \`${file}\``)
-        : ['- （暂无记录）']),
-      '',
-      '## 历史迭代与任务记录 (Iterations)',
-    ];
-
-    if (tasksToRender.length === 0) {
-      lines.push('- （暂无迭代任务）');
-    } else {
-      for (const task of tasksToRender) {
-        const linkedRuns = runsByTask.get(task.id) ?? [];
-        const convList = linkedRuns
-          .map((run) =>
-            run.conversationTitle
-              ? `${run.conversationTitle} (\`${run.conversationId}\`, ${run.status})`
-              : `\`${run.conversationId}\`(${run.status})`,
-          )
-          .join(', ');
-        const ownerInfo = task.owner ? ` | Owner: \`${task.owner}\`` : '';
-        const releaseInfo = task.release ? ` | Release: \`${task.release}\`` : '';
-        const commitInfo = task.commitHash ? ` | commit: \`${task.commitHash}\`` : '';
-        const focusBadge = task.id === focusTaskId ? ' **[当前迭代]**' : '';
-        lines.push(`### [${task.status}] ${task.title}${focusBadge}`);
-        lines.push(
-          `- Task ID: \`${task.id}\` | Assignee: \`${task.assignee}\`${ownerInfo}${releaseInfo}${commitInfo}`,
-        );
-        if (task.description) lines.push(`- 目标: ${task.description}`);
-        if (task.summary) lines.push(`- 迭代摘要: ${task.summary}`);
-        if (convList) lines.push(`- 关联会话: ${convList}`);
-        lines.push('');
-      }
-      if (omittedDoneCount > 0) {
-        lines.push(
-          `> 注：为控制上下文体积，已省略 ${omittedDoneCount} 条更早的已完成迭代（可在 Storyline 面板选择「全部历史」查看完整内容）。`,
-        );
-        lines.push('');
-      }
-    }
-
-    lines.push('---');
-    lines.push(
-      '完成本次迭代后，请调用 MCP 工具 `record_iteration_summary` 写回改动摘要、关键决策与 commitHash，便于后续迭代无缝衔接。',
+  public async searchStoryline(filter: StorylineSearchFilter): Promise<StorylineSearchHit[]> {
+    const params = new URLSearchParams();
+    params.set('q', filter.query.trim());
+    if (filter.project?.trim()) params.set('project', filter.project.trim());
+    if (filter.release?.trim()) params.set('release', filter.release.trim());
+    params.set('limit', String(normalizeSearchLimit(filter.limit)));
+    const result = await this.requestJson<{ query: string; hits: StorylineSearchHit[] }>(
+      'GET',
+      `/api/v1/search?${params.toString()}`,
     );
-
-    return lines.join('\n');
+    return (Array.isArray(result.hits) ? result.hits : []).map((hit) => ({
+      ...hit,
+      scope: 'remote',
+    }));
   }
 }

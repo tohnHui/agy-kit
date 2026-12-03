@@ -4,11 +4,15 @@ import type {
   AssigneeKind,
   BoardSnapshot,
   BoardSnapshotQuery,
+  ContextPackMode,
   EntityType,
   FeatureRecord,
   RunRecord,
   RunStatus,
   StorageScope,
+  StorylineSearchFilter,
+  StorylineSearchHit,
+  TaskDetailResult,
   TaskRecord,
   TaskStatus,
   VersionConflictDetails,
@@ -193,5 +197,10 @@ export interface IBoardStore {
     featureId: string,
     focusTaskId?: string,
     maxDoneTasks?: number,
+    mode?: ContextPackMode,
   ): Promise<string>;
+
+  getTaskDetail(taskId: string): Promise<TaskDetailResult>;
+
+  searchStoryline(filter: StorylineSearchFilter): Promise<StorylineSearchHit[]>;
 }

@@ -13,6 +13,7 @@ import type {
   AssigneeKind,
   BoardSnapshot,
   BoardSnapshotQuery,
+  ContextPackMode,
   EntityType,
   FeatureRecord,
   PublicSyncServerConfig,
@@ -20,10 +21,14 @@ import type {
   RunRecord,
   RunStatus,
   StorageScope,
+  StorylineSearchFilter,
+  StorylineSearchHit,
   SyncServerConfig,
+  TaskDetailResult,
   TaskRecord,
   TaskStatus,
 } from './types.js';
+import { normalizeSearchLimit } from './storylineQuery.js';
 
 export interface UpdateSyncConfigInput {
   enabled?: boolean;
@@ -742,6 +747,7 @@ export class CompositeBoardStore implements IBoardStore {
     featureId: string,
     focusTaskId?: string,
     maxDoneTasks = 5,
+    mode: ContextPackMode = 'full',
   ): Promise<string> {
     const scope = await this.resolveEntityScope('feature', featureId);
     const targetStore = this.getStoreForScope(scope);
@@ -749,10 +755,93 @@ export class CompositeBoardStore implements IBoardStore {
       featureId,
       focusTaskId,
       maxDoneTasks,
+      mode,
     );
     if (scope === 'remote') {
       this.markRemoteConnected();
     }
     return markdown;
+  }
+
+  public async getTaskDetail(taskId: string): Promise<TaskDetailResult> {
+    const scope = await this.resolveEntityScope('task', taskId);
+    const targetStore = this.getStoreForScope(scope);
+    const detail = await targetStore.getTaskDetail(taskId);
+    if (scope === 'remote') {
+      this.markRemoteConnected();
+    }
+    const taggedTask = tagTaskScope(detail.task, scope);
+    const taggedFeature = tagFeatureScope(detail.feature, scope);
+    const taggedRuns = detail.runs.map((run) => tagRunScope(run, scope));
+    this.taskScopeCache.set(taggedTask.id, scope);
+    this.featureScopeCache.set(taggedFeature.id, scope);
+    for (const run of taggedRuns) {
+      this.runScopeCache.set(run.id, scope);
+    }
+    return {
+      task: taggedTask,
+      feature: taggedFeature,
+      runs: taggedRuns,
+    };
+  }
+
+  public async searchStoryline(filter: StorylineSearchFilter): Promise<StorylineSearchHit[]> {
+    const scopeFilter = filter.scope ?? 'all';
+    const limit = normalizeSearchLimit(filter.limit);
+    const normalizedFilter: StorylineSearchFilter = { ...filter, limit };
+
+    if (scopeFilter === 'local') {
+      const localHits = await this.localStore.searchStoryline(normalizedFilter);
+      return localHits.map((hit) => ({ ...hit, scope: 'local' }));
+    }
+
+    if (scopeFilter === 'remote') {
+      if (!this.remoteStore) {
+        return [];
+      }
+      try {
+        const remoteHits = await this.remoteStore.searchStoryline(normalizedFilter);
+        this.markRemoteConnected();
+        return remoteHits.map((hit) => ({ ...hit, scope: 'remote' }));
+      } catch (err) {
+        this.markRemoteDisconnected(err);
+        return [];
+      }
+    }
+
+    const localPromise = this.localStore
+      .searchStoryline(normalizedFilter)
+      .then((hits) => hits.map((hit): StorylineSearchHit => ({ ...hit, scope: 'local' })));
+
+    const remotePromise: Promise<StorylineSearchHit[]> = this.remoteStore
+      ? this.remoteStore
+          .searchStoryline(normalizedFilter)
+          .then((hits) => {
+            this.markRemoteConnected();
+            return hits.map((hit): StorylineSearchHit => ({ ...hit, scope: 'remote' }));
+          })
+          .catch((err) => {
+            this.markRemoteDisconnected(err);
+            return [];
+          })
+      : Promise.resolve([]);
+
+    const [localHits, remoteHits] = await Promise.all([localPromise, remotePromise]);
+    const mergedByKey = new Map<string, StorylineSearchHit>();
+    for (const hit of [...localHits, ...remoteHits]) {
+      const key = `${hit.entityType}:${hit.taskId ?? hit.featureId}`;
+      const existing = mergedByKey.get(key);
+      if (
+        !existing ||
+        hit.score > existing.score ||
+        (hit.score === existing.score && hit.updatedAt > existing.updatedAt)
+      ) {
+        mergedByKey.set(key, hit);
+      }
+    }
+
+    return Array.from(mergedByKey.values())
+      .sort((a, b) => b.score - a.score || b.updatedAt.localeCompare(a.updatedAt))
+      .slice(0, limit);
   }
 }

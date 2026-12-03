@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import type {
   ActorContext,
   AssigneeKind,
+  ContextPackMode,
   EntityType,
   RunStatus,
   TaskStatus,
@@ -560,6 +561,22 @@ export function createSyncHttpServer(config: SyncServerConfig): RunningSyncServe
       return;
     }
 
+    // GET /api/v1/search?q=&project=&release=&limit=
+    if (method === 'GET' && pathname === '/api/v1/search') {
+      const query = (requestUrl.searchParams.get('q') ?? '').trim();
+      const project = requestUrl.searchParams.get('project')?.trim() || undefined;
+      const release = requestUrl.searchParams.get('release')?.trim() || undefined;
+      const rawLimit = readOptionalNonNegativeIntQueryParam(requestUrl.searchParams, 'limit', 15);
+      const hits = await scopedStore.searchStoryline({
+        query,
+        project,
+        release,
+        limit: rawLimit > 0 ? rawLimit : 15,
+      });
+      writeJsonResponse(res, 200, { query, hits });
+      return;
+    }
+
     // POST /api/v1/features
     if (method === 'POST' && pathname === '/api/v1/features') {
       const body = await readJsonRequestBody(req);
@@ -592,12 +609,21 @@ export function createSyncHttpServer(config: SyncServerConfig): RunningSyncServe
         'maxDoneTasks',
         5,
       );
+      const rawMode = requestUrl.searchParams.get('mode')?.trim();
+      let mode: ContextPackMode = 'full';
+      if (rawMode !== undefined && rawMode !== '') {
+        if (rawMode !== 'full' && rawMode !== 'index') {
+          throw new BadRequestError('Query parameter "mode" must be "full" or "index"');
+        }
+        mode = rawMode;
+      }
       const markdown = await scopedStore.buildFeatureContextPack(
         featureId,
         focusTaskId,
         maxDoneTasks,
+        mode,
       );
-      writeJsonResponse(res, 200, { featureId, markdown });
+      writeJsonResponse(res, 200, { featureId, mode, markdown });
       return;
     }
 
@@ -722,10 +748,16 @@ export function createSyncHttpServer(config: SyncServerConfig): RunningSyncServe
       return;
     }
 
-    // PATCH /api/v1/tasks/:id | DELETE /api/v1/tasks/:id
+    // GET /api/v1/tasks/:id | PATCH /api/v1/tasks/:id | DELETE /api/v1/tasks/:id
     const taskMatch = pathname.match(/^\/api\/v1\/tasks\/([^/]+)$/);
     if (taskMatch) {
       const taskId = decodePathParamSafely(taskMatch[1]);
+      if (method === 'GET') {
+        const detail = await scopedStore.getTaskDetail(taskId);
+        writeJsonResponse(res, 200, detail);
+        return;
+      }
+
       if (method === 'PATCH') {
         const body = await readJsonRequestBody(req);
         const task = await scopedStore.updateTaskRecord({

@@ -70,20 +70,20 @@ interface LocalSummaryRow {
   workspace_uris: string;
 }
 
-function normalizeDbTimestamp(raw: string): string {
+export function normalizeDbTimestamp(raw: string): string {
   const trimmed = (raw ?? '').trim();
   if (!trimmed) return '';
   // Convert "2026-12-01 08:23:01.3421442+00:00" -> ISO-friendly string
   return trimmed.replace(' ', 'T');
 }
 
-function normalizeDbRunState(status: string): string {
+export function normalizeDbRunState(status: string): string {
   if (status === 'CASCADE_RUN_STATUS_RUNNING') return 'RUN_STATE_RUNNING';
   if (status === 'CASCADE_RUN_STATUS_IDLE') return 'RUN_STATE_IDLE';
   return status || '';
 }
 
-function resolveCandidateSummaryDbPaths(dataDir?: string): string[] {
+export function resolveCandidateSummaryDbPaths(dataDir?: string): string[] {
   const candidates: string[] = [];
   if (dataDir) {
     // Typical PLUGIN_DATA: <appDataDir>/plugin_data/storyline

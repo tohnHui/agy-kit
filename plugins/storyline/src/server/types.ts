@@ -131,3 +131,35 @@ export interface BoardSnapshot {
   tasks: TaskRecord[];
   runs: RunRecord[];
 }
+
+export type ContextPackMode = 'full' | 'index';
+
+export interface StorylineSearchHit {
+  entityType: 'feature' | 'task';
+  scope?: StorageScope;
+  featureId: string;
+  featureTitle: string;
+  project: string;
+  taskId?: string;
+  taskTitle?: string;
+  release?: string;
+  status?: TaskStatus;
+  commitHash?: string;
+  snippet: string;
+  score: number;
+  updatedAt: string;
+}
+
+export interface StorylineSearchFilter {
+  query: string;
+  project?: string;
+  release?: string;
+  scope?: 'all' | StorageScope;
+  limit?: number;
+}
+
+export interface TaskDetailResult {
+  task: TaskRecord;
+  feature: FeatureRecord;
+  runs: RunRecord[];
+}
