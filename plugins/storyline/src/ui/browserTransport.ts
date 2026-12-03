@@ -4,6 +4,7 @@ import type {
   FeatureRecord,
   RemoteConnectionStatus,
   RunRecord,
+  StorylineSearchHit,
   TaskRecord,
 } from '../server/types.js';
 
@@ -602,6 +603,9 @@ export class BrowserHttpClient {
         if (typeof args.maxDoneTasks === 'number' && Number.isInteger(args.maxDoneTasks)) {
           params.set('maxDoneTasks', String(args.maxDoneTasks));
         }
+        if (args.mode === 'index' || args.mode === 'full') {
+          params.set('mode', args.mode);
+        }
         const query = params.toString();
         const outcome = await this.requestJson(
           'GET',
@@ -609,6 +613,57 @@ export class BrowserHttpClient {
         );
         if (!outcome.ok) return outcome.errorResult!;
         return buildOkToolResult(outcome.data ?? {});
+      }
+
+      case 'get_task_detail': {
+        const taskId = String(args.taskId ?? '');
+        if (!taskId) return buildErrorToolResult('BAD_REQUEST', 'Missing taskId');
+        const outcome = await this.requestJson(
+          'GET',
+          `/api/v1/tasks/${encodeURIComponent(taskId)}`,
+        );
+        if (!outcome.ok) return outcome.errorResult!;
+        const task = outcome.data?.task as TaskRecord | undefined;
+        const feature = outcome.data?.feature as FeatureRecord | undefined;
+        const runs = Array.isArray(outcome.data?.runs)
+          ? (outcome.data?.runs as RunRecord[]).map((item) => tagEntityRemote(item))
+          : [];
+        return buildOkToolResult({
+          ...(outcome.data ?? {}),
+          ...(task ? { task: tagEntityRemote(task) } : {}),
+          ...(feature ? { feature: tagEntityRemote(feature) } : {}),
+          runs,
+        });
+      }
+
+      case 'search_storyline': {
+        const params = new URLSearchParams();
+        if (typeof args.query === 'string' && args.query.trim()) {
+          params.set('q', args.query.trim());
+        }
+        if (typeof args.project === 'string' && args.project.trim()) {
+          params.set('project', args.project.trim());
+        }
+        if (typeof args.release === 'string' && args.release.trim()) {
+          params.set('release', args.release.trim());
+        }
+        if (typeof args.limit === 'number' && Number.isInteger(args.limit)) {
+          params.set('limit', String(args.limit));
+        }
+        const qs = params.toString();
+        const outcome = await this.requestJson(
+          'GET',
+          `/api/v1/search${qs ? `?${qs}` : ''}`,
+        );
+        if (!outcome.ok) return outcome.errorResult!;
+        const hits = Array.isArray(outcome.data?.hits)
+          ? (outcome.data?.hits as StorylineSearchHit[]).map((hit) => tagEntityRemote(hit))
+          : [];
+        return buildOkToolResult({
+          query: typeof outcome.data?.query === 'string' ? outcome.data.query : String(args.query ?? ''),
+          total: hits.length,
+          hits,
+        });
       }
 
       case 'export_board_json': {

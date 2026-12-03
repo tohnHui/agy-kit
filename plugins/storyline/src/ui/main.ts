@@ -4,6 +4,10 @@ import {
   applyHostStyleVariables,
 } from '@modelcontextprotocol/ext-apps';
 import type {
+  ConversationAssignmentSuggestion,
+  UnlinkedConversationItem,
+} from '../server/conversationDiscovery.js';
+import type {
   ActorContext,
   AssigneeKind,
   BoardSnapshot,
@@ -22,6 +26,10 @@ import {
   isBrowserAuthRequiredError,
   subscribeBoardEvents,
 } from './browserTransport.js';
+import {
+  renderInlineMarkdownToSafeHtml,
+  renderMarkdownToSafeHtml,
+} from './markdown.js';
 import {
   persistUiLocale,
   resolveInitialLocale,
@@ -62,6 +70,9 @@ interface UiState {
   canSendMessage: boolean;
   canUpdateContext: boolean;
   hasAttachedContext: boolean;
+  unlinkedConversations: UnlinkedConversationItem[];
+  unlinkedAvailable: boolean;
+  unlinkedUnavailableReason: string;
 }
 
 const state: UiState = {
@@ -84,6 +95,9 @@ const state: UiState = {
   canSendMessage: false,
   canUpdateContext: false,
   hasAttachedContext: false,
+  unlinkedConversations: [],
+  unlinkedAvailable: true,
+  unlinkedUnavailableReason: '',
 };
 
 function t(key: UiMessageKey, vars?: Record<string, string | number>): string {
@@ -107,6 +121,8 @@ function applyStaticShellTranslations(): void {
 
   const toggleRailBtn = document.getElementById('btn-toggle-rail');
   if (toggleRailBtn) toggleRailBtn.title = t('topbar.toggleRailTitle');
+
+  renderUnlinkedInboxButton();
 
   const syncRunsBtn = document.getElementById('btn-sync-runs');
   if (syncRunsBtn) {
@@ -377,10 +393,33 @@ function isRemoteConnected(): boolean {
   return Boolean(state.remoteStatus?.configured && state.remoteStatus.connected);
 }
 
-function collectDistinctTaskReleases(): string[] {
+function collectDistinctTaskReleases(options?: {
+  project?: string;
+  scope?: 'all' | StorageScope;
+  includeArchived?: boolean;
+}): string[] {
+  const project = options?.project ?? '';
+  const scope = options?.scope ?? 'all';
+  const includeArchived = options?.includeArchived ?? true;
+
+  const allowedFeatureIds =
+    project || scope !== 'all' || !includeArchived
+      ? new Set(
+          state.snapshot.features
+            .filter((feature) => {
+              if (!includeArchived && feature.archived) return false;
+              if (scope !== 'all' && getFeatureScope(feature) !== scope) return false;
+              if (project && feature.project !== project) return false;
+              return true;
+            })
+            .map((feature) => feature.id),
+        )
+      : null;
+
   return Array.from(
     new Set(
       state.snapshot.tasks
+        .filter((task) => !allowedFeatureIds || allowedFeatureIds.has(task.featureId))
         .map((task) => (task.release ?? '').trim())
         .filter(Boolean),
     ),
@@ -752,9 +791,62 @@ async function triggerRunsStatusSync(): Promise<void> {
   }
 }
 
-function openModalDialog(html: string): HTMLElement {
+function renderUnlinkedInboxButton(): void {
+  const btn = document.getElementById('btn-unlinked-inbox');
+  if (!btn) return;
+  if (isBrowserMode) {
+    btn.classList.add('hidden');
+    return;
+  }
+  btn.classList.remove('hidden');
+  btn.title = t('topbar.unlinkedInboxTitle');
+  const label = document.getElementById('unlinked-inbox-label');
+  if (label) label.textContent = t('topbar.unlinkedInbox');
+  const badge = document.getElementById('unlinked-inbox-badge');
+  if (badge) {
+    const count = state.unlinkedConversations.length;
+    badge.textContent = String(count);
+    badge.classList.toggle('hidden', count <= 0);
+  }
+}
+
+async function refreshUnlinkedConversations(options?: { silent?: boolean }): Promise<boolean> {
+  if (isBrowserMode || !app) return false;
+  try {
+    const result = await app.callServerTool({
+      name: 'list_unlinked_conversations',
+      arguments: { limit: 30 },
+    });
+    if (result.isError) {
+      if (!options?.silent) {
+        showToastMessage(t('toast.callFailed', { name: 'list_unlinked_conversations' }));
+      }
+      return false;
+    }
+    const structured = (result.structuredContent ?? null) as Record<string, unknown> | null;
+    if (!structured) return false;
+    state.unlinkedAvailable = Boolean(structured.available);
+    state.unlinkedUnavailableReason =
+      typeof structured.reason === 'string' ? structured.reason : '';
+    state.unlinkedConversations = Array.isArray(structured.unlinked)
+      ? (structured.unlinked as UnlinkedConversationItem[])
+      : [];
+    renderUnlinkedInboxButton();
+    return true;
+  } catch (err) {
+    if (!options?.silent) {
+      showToastMessage(
+        t('toast.toolError', { error: err instanceof Error ? err.message : String(err) }),
+      );
+    }
+    return false;
+  }
+}
+
+function openModalDialog(html: string, options?: { wide?: boolean }): HTMLElement {
   const backdrop = document.getElementById('modal-backdrop')!;
   const dialog = document.getElementById('modal-dialog')!;
+  dialog.classList.toggle('modal-wide', Boolean(options?.wide));
   dialog.innerHTML = html;
   backdrop.classList.remove('hidden');
   backdrop.onclick = (event) => {
@@ -765,6 +857,7 @@ function openModalDialog(html: string): HTMLElement {
 
 function closeModalDialog(): void {
   browserSessionModalOpen = false;
+  document.getElementById('modal-dialog')?.classList.remove('modal-wide');
   document.getElementById('modal-backdrop')?.classList.add('hidden');
 }
 
@@ -1286,7 +1379,9 @@ function openTaskEditorModal(
   const assigneeOptions = ASSIGNEES.map(
     (a) => `<option value="${a}" ${a === selectedAssignee ? 'selected' : ''}>${a}</option>`,
   ).join('');
-  const releaseDatalist = collectDistinctTaskReleases()
+  const releaseDatalist = collectDistinctTaskReleases({
+    project: feature.project || undefined,
+  })
     .map((r) => `<option value="${escapeHtml(r)}"></option>`)
     .join('');
 
@@ -1368,10 +1463,18 @@ function openTaskEditorModal(
   });
 }
 
+interface SummaryDraftPrefill {
+  summary?: string;
+  commitHash?: string;
+  newDecisions?: string[];
+  newKeyFiles?: string[];
+}
+
 function openRecordSummaryModal(
   task: TaskRecord,
   presetStatus: TaskStatus = 'done',
   isTransitionPrompt = false,
+  prefill?: SummaryDraftPrefill,
 ): void {
   const statusOptions = ALL_STATUSES.map(
     (s) =>
@@ -1382,23 +1485,28 @@ function openRecordSummaryModal(
     ? t('summaryModal.transitionTitle', { status: getTaskStatusShort(presetStatus) })
     : t('summaryModal.manualTitle', { title: task.title });
 
+  const initialSummary = prefill?.summary ?? task.summary;
+  const initialCommit = prefill?.commitHash ?? task.commitHash;
+  const initialDecisions = (prefill?.newDecisions ?? []).join('\n');
+  const initialKeyFiles = (prefill?.newKeyFiles ?? []).join('\n');
+
   const dialog = openModalDialog(`
     <h3 class="modal-title">${escapeHtml(heading)}</h3>
     <div class="form-field">
       <label>${escapeHtml(t('summaryModal.summaryLabel'))}</label>
-      <textarea id="s-summary" placeholder="${escapeHtml(t('summaryModal.summaryPlaceholder'))}">${escapeHtml(task.summary)}</textarea>
+      <textarea id="s-summary" placeholder="${escapeHtml(t('summaryModal.summaryPlaceholder'))}">${escapeHtml(initialSummary)}</textarea>
     </div>
     <div class="form-field">
       <label>${escapeHtml(t('summaryModal.commitLabel'))}</label>
-      <input id="s-commit" placeholder="${escapeHtml(t('summaryModal.commitPlaceholder'))}" value="${escapeHtml(task.commitHash)}" />
+      <input id="s-commit" placeholder="${escapeHtml(t('summaryModal.commitPlaceholder'))}" value="${escapeHtml(initialCommit)}" />
     </div>
     <div class="form-field">
       <label>${escapeHtml(t('summaryModal.decisionsLabel'))}</label>
-      <textarea id="s-decisions" placeholder="${escapeHtml(t('summaryModal.decisionsPlaceholder'))}"></textarea>
+      <textarea id="s-decisions" placeholder="${escapeHtml(t('summaryModal.decisionsPlaceholder'))}">${escapeHtml(initialDecisions)}</textarea>
     </div>
     <div class="form-field">
       <label>${escapeHtml(t('summaryModal.keyFilesLabel'))}</label>
-      <textarea id="s-files" placeholder="src/orders/refund.ts"></textarea>
+      <textarea id="s-files" placeholder="src/orders/refund.ts">${escapeHtml(initialKeyFiles)}</textarea>
     </div>
     <div class="form-field">
       <label>${escapeHtml(t('summaryModal.statusLabel'))}</label>
@@ -1498,6 +1606,11 @@ function openAiPrecipitateModal(
   presetStatus: TaskStatus = 'done',
   fromDragHandoff = false,
 ): void {
+  if (isBrowserMode) {
+    openRecordSummaryModal(task, presetStatus, fromDragHandoff);
+    return;
+  }
+
   const statusOptions = ALL_STATUSES.map(
     (s) =>
       `<option value="${s}" ${s === presetStatus ? 'selected' : ''}>${escapeHtml(getTaskStatusLabel(s))}</option>`,
@@ -1510,7 +1623,7 @@ function openAiPrecipitateModal(
   const dialog = openModalDialog(`
     <h3 class="modal-title">${escapeHtml(heading)}</h3>
     <p style="color:var(--text-2);margin:0 0 10px;">
-      ${state.canSendMessage ? t('aiPrecipitate.descCanSend') : t('aiPrecipitate.descNoSend')}
+      ${t('aiPrecipitate.descBg')}
     </p>
     <div class="form-field">
       <label>${escapeHtml(t('aiPrecipitate.statusLabel'))}</label>
@@ -1520,15 +1633,19 @@ function openAiPrecipitateModal(
       <label>${escapeHtml(t('aiPrecipitate.hintLabel'))}</label>
       <input id="ai-p-hint" placeholder="${escapeHtml(t('aiPrecipitate.hintPlaceholder'))}" />
     </div>
-    <div class="modal-actions" style="justify-content:space-between;">
-      <button id="m-manual" class="btn btn-ghost btn-sm">${escapeHtml(t('aiPrecipitate.switchManual'))}</button>
-      <div style="display:flex;gap:8px;">
-        <button id="m-cancel" class="btn btn-ghost">${escapeHtml(fromDragHandoff ? t('summaryModal.skipMoveOnly') : t('common.cancel'))}</button>
+    <div class="modal-actions" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+        <button id="m-manual" class="btn btn-ghost btn-sm">${escapeHtml(t('aiPrecipitate.switchManual'))}</button>
         ${
           state.canSendMessage
-            ? `<button id="m-ai-run" class="btn btn-primary">${escapeHtml(t('aiPrecipitate.sendBtn'))}</button>`
-            : `<button id="m-ai-copy" class="btn btn-primary">${escapeHtml(t('aiPrecipitate.copyBtn'))}</button>`
+            ? `<button id="m-ai-run" class="btn btn-sm">${escapeHtml(t('aiPrecipitate.sendBtn'))}</button>`
+            : ''
         }
+        <button id="m-ai-copy" class="btn btn-sm">${escapeHtml(t('aiPrecipitate.copyBtn'))}</button>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <button id="m-cancel" class="btn btn-ghost">${escapeHtml(fromDragHandoff ? t('summaryModal.skipMoveOnly') : t('common.cancel'))}</button>
+        <button id="m-ai-bg" class="btn btn-primary">${escapeHtml(t('aiPrecipitate.bgGenerateBtn'))}</button>
       </div>
     </div>
   `);
@@ -1554,6 +1671,56 @@ function openAiPrecipitateModal(
     const prompt = buildAiPrecipitationPrompt(feature, task, chosenStatus, extraHint);
     closeModalDialog();
     await copyTextToClipboard(prompt, t('aiPrecipitate.toastCopied'));
+  });
+  dialog.querySelector('#m-ai-bg')?.addEventListener('click', async () => {
+    const bgBtn = dialog.querySelector('#m-ai-bg') as HTMLButtonElement | null;
+    if (!bgBtn || bgBtn.disabled) return;
+
+    const chosenStatus = (dialog.querySelector('#ai-p-status') as HTMLSelectElement)
+      .value as TaskStatus;
+    const extraHint = (dialog.querySelector('#ai-p-hint') as HTMLInputElement).value.trim();
+
+    bgBtn.disabled = true;
+    bgBtn.textContent = t('aiPrecipitate.bgGenerating');
+
+    const res = await invokeStorylineTool('generate_iteration_summary_draft', {
+      taskId: task.id,
+      ...(extraHint ? { extraHint } : {}),
+      locale: state.locale,
+    });
+
+    const draftObj =
+      res && res.available === true && res.draft && typeof res.draft === 'object'
+        ? (res.draft as Record<string, unknown>)
+        : null;
+
+    if (draftObj) {
+      const prefill: SummaryDraftPrefill = {
+        summary: typeof draftObj.summary === 'string' ? draftObj.summary : '',
+        commitHash: typeof draftObj.commitHash === 'string' ? draftObj.commitHash : '',
+        newDecisions: Array.isArray(draftObj.newDecisions)
+          ? draftObj.newDecisions.filter((item): item is string => typeof item === 'string')
+          : [],
+        newKeyFiles: Array.isArray(draftObj.newKeyFiles)
+          ? draftObj.newKeyFiles.filter((item): item is string => typeof item === 'string')
+          : [],
+      };
+      const latestTask = state.snapshot.tasks.find((item) => item.id === task.id) ?? task;
+      closeModalDialog();
+      openRecordSummaryModal(latestTask, chosenStatus, fromDragHandoff, prefill);
+      showToastMessage(t('aiPrecipitate.toastBgGenerated'));
+      return;
+    }
+
+    bgBtn.disabled = false;
+    bgBtn.textContent = t('aiPrecipitate.bgGenerateBtn');
+    const reason =
+      res && typeof res.reason === 'string' && res.reason.trim() ? res.reason.trim() : '';
+    if (reason) {
+      showToastMessage(reason);
+    } else if (res !== null) {
+      showToastMessage(t('aiPrecipitate.toastBgUnavailable'));
+    }
   });
 }
 
@@ -1830,43 +1997,544 @@ function openLinkRunModal(task: TaskRecord): void {
   searchInput.focus();
 }
 
+interface UnlinkedTriageRowDraft {
+  checked: boolean;
+  action: 'attach_feature' | 'new_feature';
+  featureId: string;
+  newFeatureTitle: string;
+  newFeatureProject: string;
+  taskTitle: string;
+  reason: string;
+  aiSkipped: boolean;
+}
+
+function openUnlinkedInboxModal(): void {
+  if (isBrowserMode) return;
+
+  const NEW_FEATURE_VALUE = '__new__';
+  const drafts = new Map<string, UnlinkedTriageRowDraft>();
+  let isLoading = state.unlinkedConversations.length === 0;
+  let isAnalyzing = false;
+  let isArchiving = false;
+
+  const getActiveFeatures = (): FeatureRecord[] =>
+    state.snapshot.features.filter((f) => !f.archived);
+
+  const ensureRowDraft = (item: UnlinkedConversationItem): UnlinkedTriageRowDraft => {
+    const existing = drafts.get(item.id);
+    if (existing) return existing;
+    const activeFeatures = getActiveFeatures();
+    const preferredFeatureId =
+      state.selectedFeatureId && activeFeatures.some((f) => f.id === state.selectedFeatureId)
+        ? state.selectedFeatureId
+        : activeFeatures[0]?.id ?? '';
+    const draft: UnlinkedTriageRowDraft = {
+      checked: false,
+      action: preferredFeatureId ? 'attach_feature' : 'new_feature',
+      featureId: preferredFeatureId,
+      newFeatureTitle: item.title,
+      newFeatureProject: item.detectedProduct || '',
+      taskTitle: item.title,
+      reason: '',
+      aiSkipped: false,
+    };
+    drafts.set(item.id, draft);
+    return draft;
+  };
+
+  const dialog = openModalDialog(
+    `
+    <div class="inbox-modal-header">
+      <div style="display:flex;align-items:center;gap:8px;">
+        <h3 class="modal-title" style="margin:0;">${escapeHtml(t('inboxModal.title'))}</h3>
+        <span id="inbox-modal-count" class="badge badge-muted">0</span>
+      </div>
+      <div class="inbox-modal-header-actions">
+        <button id="inbox-ai-triage" class="btn btn-sm btn-primary">${escapeHtml(t('inboxModal.aiTriageBtn'))}</button>
+        <button id="inbox-refresh" class="btn btn-sm btn-ghost">${escapeHtml(t('inboxModal.refreshBtn'))}</button>
+      </div>
+    </div>
+    <div id="inbox-select-bar" class="inbox-select-bar hidden">
+      <label class="inbox-select-all">
+        <input id="inbox-check-all" type="checkbox" />
+        <span>${escapeHtml(t('inboxModal.selectAll'))}</span>
+      </label>
+      <span id="inbox-selected-summary"></span>
+    </div>
+    <div id="inbox-list" class="inbox-list"></div>
+    <div class="inbox-modal-footer">
+      <span id="inbox-footer-hint" style="font-size:12px;color:var(--text-2);"></span>
+      <div style="display:flex;gap:8px;">
+        <button id="inbox-close" class="btn btn-ghost">${escapeHtml(t('common.close'))}</button>
+        <button id="inbox-archive" class="btn btn-primary" disabled>${escapeHtml(t('inboxModal.archiveSelected'))}</button>
+      </div>
+    </div>
+  `,
+    { wide: true },
+  );
+
+  const countBadge = dialog.querySelector('#inbox-modal-count') as HTMLSpanElement;
+  const aiBtn = dialog.querySelector('#inbox-ai-triage') as HTMLButtonElement;
+  const refreshBtn = dialog.querySelector('#inbox-refresh') as HTMLButtonElement;
+  const selectBar = dialog.querySelector('#inbox-select-bar') as HTMLDivElement;
+  const checkAllInput = dialog.querySelector('#inbox-check-all') as HTMLInputElement;
+  const selectedSummaryEl = dialog.querySelector('#inbox-selected-summary') as HTMLSpanElement;
+  const listEl = dialog.querySelector('#inbox-list') as HTMLDivElement;
+  const footerHintEl = dialog.querySelector('#inbox-footer-hint') as HTMLSpanElement;
+  const archiveBtn = dialog.querySelector('#inbox-archive') as HTMLButtonElement;
+
+  const isModalStillOpen = (): boolean => {
+    const backdrop = document.getElementById('modal-backdrop');
+    return Boolean(dialog.isConnected && backdrop && !backdrop.classList.contains('hidden'));
+  };
+
+  const syncSelectionControls = (): void => {
+    const items = state.unlinkedConversations;
+    let checkedCount = 0;
+    for (const item of items) {
+      if (drafts.get(item.id)?.checked) checkedCount += 1;
+    }
+    countBadge.textContent = String(items.length);
+    const summaryText = t('inboxModal.selectedCount', { count: checkedCount });
+    selectedSummaryEl.textContent = summaryText;
+    footerHintEl.textContent = items.length > 0 ? summaryText : '';
+    checkAllInput.checked = items.length > 0 && checkedCount === items.length;
+    checkAllInput.indeterminate = checkedCount > 0 && checkedCount < items.length;
+    aiBtn.disabled = isAnalyzing || isLoading || isArchiving || items.length === 0;
+    aiBtn.textContent = isAnalyzing ? t('inboxModal.aiTriaging') : t('inboxModal.aiTriageBtn');
+    refreshBtn.disabled = isAnalyzing || isLoading || isArchiving;
+    refreshBtn.textContent = isLoading ? t('inboxModal.refreshing') : t('inboxModal.refreshBtn');
+    archiveBtn.disabled = isAnalyzing || isLoading || isArchiving || checkedCount === 0;
+    archiveBtn.textContent = isArchiving
+      ? t('inboxModal.archiving')
+      : t('inboxModal.archiveSelected');
+  };
+
+  const renderInboxList = (): void => {
+    const items = state.unlinkedConversations;
+    const activeFeatures = getActiveFeatures();
+
+    if (isLoading) {
+      selectBar.classList.add('hidden');
+      listEl.innerHTML = `<div class="conv-search-empty">${escapeHtml(t('inboxModal.loading'))}</div>`;
+      syncSelectionControls();
+      return;
+    }
+
+    if (!state.unlinkedAvailable) {
+      selectBar.classList.add('hidden');
+      listEl.innerHTML = `<div class="conv-search-empty">${escapeHtml(
+        state.unlinkedUnavailableReason || t('inboxModal.unavailable'),
+      )}</div>`;
+      syncSelectionControls();
+      return;
+    }
+
+    if (items.length === 0) {
+      selectBar.classList.add('hidden');
+      listEl.innerHTML = `<div class="conv-search-empty">${escapeHtml(t('inboxModal.empty'))}</div>`;
+      syncSelectionControls();
+      return;
+    }
+
+    selectBar.classList.remove('hidden');
+
+    const featureOptionsHtml = activeFeatures
+      .map((f) => {
+        const label = f.project ? `[${f.project}] ${f.title}` : f.title;
+        return `<option value="${escapeHtml(f.id)}">${escapeHtml(label)}</option>`;
+      })
+      .join('');
+
+    listEl.innerHTML = items
+      .map((item) => {
+        const draft = ensureRowDraft(item);
+        const selectedVal =
+          draft.action === 'attach_feature' &&
+          draft.featureId &&
+          activeFeatures.some((f) => f.id === draft.featureId)
+            ? draft.featureId
+            : NEW_FEATURE_VALUE;
+        const isNewFeature = selectedVal === NEW_FEATURE_VALUE;
+        const dateText = formatShortConversationTime(item.updatedAt);
+        const reasonText = draft.reason
+          ? draft.aiSkipped
+            ? `${t('inboxModal.skipHintPrefix')}${draft.reason}`
+            : draft.reason
+          : '';
+
+        return `
+          <div class="inbox-row ${draft.aiSkipped && !draft.checked ? 'inbox-row-skipped' : ''}" data-inbox-id="${escapeHtml(item.id)}">
+            <div class="inbox-row-top">
+              <label class="inbox-row-title-wrap">
+                <input type="checkbox" data-row-check="${escapeHtml(item.id)}" ${draft.checked ? 'checked' : ''} />
+                <span class="inbox-row-title" title="${escapeHtml(item.preview || item.title)}">${escapeHtml(item.title)}</span>
+              </label>
+              <div class="inbox-row-meta">
+                ${item.detectedProduct ? `<span class="badge badge-muted inbox-product-badge" title="${escapeHtml(item.detectedProduct)}">${escapeHtml(item.detectedProduct)}</span>` : ''}
+                ${dateText ? `<span class="inbox-row-date">${escapeHtml(dateText)}</span>` : ''}
+                <button class="btn btn-sm btn-ghost" data-row-dismiss="${escapeHtml(item.id)}">${escapeHtml(t('inboxModal.dismissBtn'))}</button>
+              </div>
+            </div>
+            <div class="inbox-row-controls">
+              <select data-row-target="${escapeHtml(item.id)}">
+                ${featureOptionsHtml}
+                <option value="${NEW_FEATURE_VALUE}">${escapeHtml(t('inboxModal.newStorylineOpt'))}</option>
+              </select>
+              <input
+                type="text"
+                data-row-task-title="${escapeHtml(item.id)}"
+                placeholder="${escapeHtml(t('inboxModal.taskTitlePlaceholder'))}"
+                value="${escapeHtml(draft.taskTitle)}"
+              />
+            </div>
+            ${
+              isNewFeature
+                ? `
+                  <div class="inbox-new-feature-fields">
+                    <input
+                      type="text"
+                      data-row-new-feature="${escapeHtml(item.id)}"
+                      placeholder="${escapeHtml(t('inboxModal.newFeaturePlaceholder'))}"
+                      value="${escapeHtml(draft.newFeatureTitle)}"
+                    />
+                    <input
+                      type="text"
+                      data-row-new-project="${escapeHtml(item.id)}"
+                      placeholder="${escapeHtml(t('inboxModal.projectPlaceholder'))}"
+                      value="${escapeHtml(draft.newFeatureProject)}"
+                    />
+                  </div>
+                `
+                : ''
+            }
+            ${
+              reasonText
+                ? `<div class="inbox-reason ${draft.aiSkipped ? 'is-skip' : ''}">${escapeHtml(reasonText)}</div>`
+                : ''
+            }
+          </div>
+        `;
+      })
+      .join('');
+
+    // Set selected values on <select> elements and bind listeners
+    items.forEach((item) => {
+      const draft = ensureRowDraft(item);
+      const rowEl = listEl.querySelector<HTMLElement>(
+        `.inbox-row[data-inbox-id="${CSS.escape(item.id)}"]`,
+      );
+      if (!rowEl) return;
+
+      const selectEl = rowEl.querySelector<HTMLSelectElement>('[data-row-target]');
+      if (selectEl) {
+        const selectedVal =
+          draft.action === 'attach_feature' &&
+          draft.featureId &&
+          activeFeatures.some((f) => f.id === draft.featureId)
+            ? draft.featureId
+            : NEW_FEATURE_VALUE;
+        selectEl.value = selectedVal;
+        selectEl.addEventListener('change', () => {
+          const val = selectEl.value;
+          if (val === NEW_FEATURE_VALUE) {
+            draft.action = 'new_feature';
+            draft.featureId = '';
+            if (!draft.newFeatureTitle) draft.newFeatureTitle = item.title;
+            if (!draft.newFeatureProject && item.detectedProduct) {
+              draft.newFeatureProject = item.detectedProduct;
+            }
+          } else {
+            draft.action = 'attach_feature';
+            draft.featureId = val;
+          }
+          draft.checked = true;
+          draft.aiSkipped = false;
+          renderInboxList();
+        });
+      }
+
+      const checkEl = rowEl.querySelector<HTMLInputElement>('[data-row-check]');
+      checkEl?.addEventListener('change', () => {
+        draft.checked = checkEl.checked;
+        rowEl.classList.toggle('inbox-row-skipped', draft.aiSkipped && !draft.checked);
+        syncSelectionControls();
+      });
+
+      const taskInput = rowEl.querySelector<HTMLInputElement>('[data-row-task-title]');
+      taskInput?.addEventListener('input', () => {
+        draft.taskTitle = taskInput.value;
+        if (!draft.checked && taskInput.value.trim()) {
+          draft.checked = true;
+          if (checkEl) checkEl.checked = true;
+          syncSelectionControls();
+        }
+      });
+
+      const newFeatInput = rowEl.querySelector<HTMLInputElement>('[data-row-new-feature]');
+      newFeatInput?.addEventListener('input', () => {
+        draft.newFeatureTitle = newFeatInput.value;
+        if (!draft.checked && newFeatInput.value.trim()) {
+          draft.checked = true;
+          if (checkEl) checkEl.checked = true;
+          syncSelectionControls();
+        }
+      });
+
+      const newProjInput = rowEl.querySelector<HTMLInputElement>('[data-row-new-project]');
+      newProjInput?.addEventListener('input', () => {
+        draft.newFeatureProject = newProjInput.value;
+      });
+
+      const dismissBtn = rowEl.querySelector<HTMLButtonElement>('[data-row-dismiss]');
+      dismissBtn?.addEventListener('click', async () => {
+        dismissBtn.disabled = true;
+        const res = await invokeStorylineTool('dismiss_unlinked_conversations', {
+          conversationIds: [item.id],
+        });
+        if (!res) {
+          dismissBtn.disabled = false;
+          return;
+        }
+        state.unlinkedConversations = state.unlinkedConversations.filter((c) => c.id !== item.id);
+        drafts.delete(item.id);
+        renderUnlinkedInboxButton();
+        showToastMessage(t('inboxModal.toastDismissed'));
+        if (isModalStillOpen()) {
+          renderInboxList();
+        }
+      });
+    });
+
+    syncSelectionControls();
+  };
+
+  checkAllInput.addEventListener('change', () => {
+    const next = checkAllInput.checked;
+    for (const item of state.unlinkedConversations) {
+      const draft = ensureRowDraft(item);
+      draft.checked = next;
+    }
+    renderInboxList();
+  });
+
+  refreshBtn.addEventListener('click', async () => {
+    isLoading = true;
+    renderInboxList();
+    await refreshUnlinkedConversations({ silent: false });
+    isLoading = false;
+    if (isModalStillOpen()) {
+      renderInboxList();
+    }
+  });
+
+  aiBtn.addEventListener('click', async () => {
+    const targetIds = state.unlinkedConversations.slice(0, 15).map((c) => c.id);
+    if (targetIds.length === 0) return;
+
+    isAnalyzing = true;
+    syncSelectionControls();
+    const res = await invokeStorylineTool('suggest_conversation_assignments', {
+      conversationIds: targetIds,
+      locale: state.locale,
+    });
+    isAnalyzing = false;
+
+    if (!isModalStillOpen()) return;
+
+    if (!res || !res.available) {
+      const reason = typeof res?.reason === 'string' && res.reason ? res.reason : '';
+      showToastMessage(reason || t('inboxModal.toastAiUnavailable'));
+      syncSelectionControls();
+      return;
+    }
+
+    const suggestions = Array.isArray(res.suggestions)
+      ? (res.suggestions as ConversationAssignmentSuggestion[])
+      : [];
+    const activeFeatureIds = new Set(getActiveFeatures().map((f) => f.id));
+
+    for (const sug of suggestions) {
+      const item = state.unlinkedConversations.find((c) => c.id === sug.conversationId);
+      if (!item) continue;
+      const draft = ensureRowDraft(item);
+      draft.reason = sug.reason || '';
+
+      if (sug.action === 'attach_feature' && sug.featureId && activeFeatureIds.has(sug.featureId)) {
+        draft.action = 'attach_feature';
+        draft.featureId = sug.featureId;
+        draft.taskTitle = sug.suggestedTaskTitle || item.title;
+        draft.checked = true;
+        draft.aiSkipped = false;
+      } else if (sug.action === 'new_feature') {
+        draft.action = 'new_feature';
+        draft.featureId = '';
+        draft.newFeatureTitle = sug.suggestedFeatureTitle || item.title;
+        draft.newFeatureProject = sug.suggestedProject || item.detectedProduct || '';
+        draft.taskTitle = sug.suggestedTaskTitle || item.title;
+        draft.checked = true;
+        draft.aiSkipped = false;
+      } else {
+        draft.checked = false;
+        draft.aiSkipped = true;
+      }
+    }
+
+    renderInboxList();
+    showToastMessage(t('inboxModal.toastAiDone', { count: suggestions.length }));
+  });
+
+  dialog.querySelector('#inbox-close')?.addEventListener('click', closeModalDialog);
+
+  archiveBtn.addEventListener('click', async () => {
+    const activeFeatureIds = new Set(getActiveFeatures().map((f) => f.id));
+    const assignments: Array<{
+      conversationId: string;
+      conversationTitle: string;
+      action: 'attach_feature' | 'new_feature';
+      featureId?: string;
+      featureTitle?: string;
+      project?: string;
+      taskTitle?: string;
+    }> = [];
+
+    for (const item of state.unlinkedConversations) {
+      const draft = drafts.get(item.id);
+      if (!draft?.checked) continue;
+      const taskTitle = draft.taskTitle.trim() || item.title;
+      if (draft.action === 'attach_feature' && draft.featureId && activeFeatureIds.has(draft.featureId)) {
+        assignments.push({
+          conversationId: item.id,
+          conversationTitle: item.title,
+          action: 'attach_feature',
+          featureId: draft.featureId,
+          taskTitle,
+        });
+      } else {
+        assignments.push({
+          conversationId: item.id,
+          conversationTitle: item.title,
+          action: 'new_feature',
+          featureTitle: draft.newFeatureTitle.trim() || item.title,
+          project: draft.newFeatureProject.trim() || item.detectedProduct || '',
+          taskTitle,
+        });
+      }
+    }
+
+    if (assignments.length === 0) {
+      showToastMessage(t('inboxModal.toastNoneSelected'));
+      return;
+    }
+
+    isArchiving = true;
+    syncSelectionControls();
+    const res = await invokeStorylineTool('apply_conversation_assignments', { assignments });
+    isArchiving = false;
+
+    if (!res) {
+      if (isModalStillOpen()) syncSelectionControls();
+      return;
+    }
+
+    const createdFeatures = typeof res.createdFeatures === 'number' ? res.createdFeatures : 0;
+    const createdTasks = typeof res.createdTasks === 'number' ? res.createdTasks : 0;
+    const linkedRuns = typeof res.linkedRuns === 'number' ? res.linkedRuns : assignments.length;
+
+    await refreshUnlinkedConversations({ silent: true });
+    showToastMessage(
+      t('inboxModal.toastArchived', {
+        runs: linkedRuns,
+        features: createdFeatures,
+        tasks: createdTasks,
+      }),
+    );
+    closeModalDialog();
+  });
+
+  renderInboxList();
+  if (isLoading) {
+    void (async () => {
+      await refreshUnlinkedConversations({ silent: true });
+      isLoading = false;
+      if (isModalStillOpen()) {
+        renderInboxList();
+      }
+    })();
+  }
+}
+
 async function openContextPackPreviewModal(
   feature: FeatureRecord,
   task?: TaskRecord,
 ): Promise<void> {
-  let maxDoneTasks = 5;
-  const fetchPackMarkdown = async (limit: number): Promise<string> => {
+  const fetchPackMarkdown = async (preset: string): Promise<string> => {
+    const isIndex = preset === 'index';
     const res = await invokeStorylineTool('get_feature_context_pack', {
       featureId: feature.id,
       focusTaskId: task?.id,
-      maxDoneTasks: limit,
+      maxDoneTasks: isIndex ? 50 : Number(preset),
+      mode: isIndex ? 'index' : 'full',
     });
     return String(res?.markdown ?? '');
   };
 
-  let currentMarkdown = await fetchPackMarkdown(maxDoneTasks);
+  let currentMarkdown = await fetchPackMarkdown('5');
+  let viewMode: 'rendered' | 'raw' = 'rendered';
   const dialog = openModalDialog(`
     <div class="modal-header-row">
-      <h3 class="modal-title" style="margin:0;">Context Pack · ${escapeHtml(feature.title)}</h3>
-      <select id="pack-limit" class="inline-select">
-        <option value="5" selected>${escapeHtml(t('contextPackModal.optCompact'))}</option>
-        <option value="15">${escapeHtml(t('contextPackModal.optExtended'))}</option>
-        <option value="0">${escapeHtml(t('contextPackModal.optAll'))}</option>
-      </select>
+      <h3 class="modal-title" style="margin:0;">${escapeHtml(t('contextPackModal.title', { title: feature.title }))}</h3>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+        <div class="view-switcher" style="margin:0;">
+          <button id="pack-mode-rendered" class="view-tab active" type="button">${escapeHtml(t('contextPackModal.modeRendered'))}</button>
+          <button id="pack-mode-raw" class="view-tab" type="button">${escapeHtml(t('contextPackModal.modeRaw'))}</button>
+        </div>
+        <select id="pack-limit" class="inline-select">
+          <option value="index">${escapeHtml(t('contextPackModal.optIndex'))}</option>
+          <option value="5" selected>${escapeHtml(t('contextPackModal.optCompact'))}</option>
+          <option value="15">${escapeHtml(t('contextPackModal.optExtended'))}</option>
+          <option value="0">${escapeHtml(t('contextPackModal.optAll'))}</option>
+        </select>
+      </div>
     </div>
-    <pre id="pack-code" class="code-preview">${escapeHtml(currentMarkdown)}</pre>
+    <div id="pack-rendered" class="md-preview md-content">${renderMarkdownToSafeHtml(currentMarkdown)}</div>
+    <pre id="pack-code" class="code-preview hidden">${escapeHtml(currentMarkdown)}</pre>
     <div class="modal-actions">
       <button id="m-copy" class="btn btn-primary">${escapeHtml(t('contextPackModal.copyBtn'))}</button>
       <button id="m-close" class="btn btn-ghost">${escapeHtml(t('common.close'))}</button>
     </div>
   `);
 
+  const syncPackView = (): void => {
+    const renderedEl = dialog.querySelector('#pack-rendered');
+    const codeEl = dialog.querySelector('#pack-code');
+    const btnRendered = dialog.querySelector('#pack-mode-rendered');
+    const btnRaw = dialog.querySelector('#pack-mode-raw');
+    if (renderedEl) {
+      renderedEl.innerHTML = renderMarkdownToSafeHtml(currentMarkdown);
+      renderedEl.classList.toggle('hidden', viewMode !== 'rendered');
+    }
+    if (codeEl) {
+      codeEl.textContent = currentMarkdown;
+      codeEl.classList.toggle('hidden', viewMode !== 'raw');
+    }
+    btnRendered?.classList.toggle('active', viewMode === 'rendered');
+    btnRaw?.classList.toggle('active', viewMode === 'raw');
+  };
+
+  dialog.querySelector('#pack-mode-rendered')?.addEventListener('click', () => {
+    viewMode = 'rendered';
+    syncPackView();
+  });
+  dialog.querySelector('#pack-mode-raw')?.addEventListener('click', () => {
+    viewMode = 'raw';
+    syncPackView();
+  });
   dialog.querySelector('#m-close')?.addEventListener('click', closeModalDialog);
   dialog.querySelector('#pack-limit')?.addEventListener('change', async (e) => {
-    maxDoneTasks = Number((e.target as HTMLSelectElement).value);
-    currentMarkdown = await fetchPackMarkdown(maxDoneTasks);
-    const codeEl = dialog.querySelector('#pack-code');
-    if (codeEl) codeEl.textContent = currentMarkdown;
+    const preset = (e.target as HTMLSelectElement).value;
+    currentMarkdown = await fetchPackMarkdown(preset);
+    syncPackView();
   });
   dialog.querySelector('#m-copy')?.addEventListener('click', () => {
     void copyTextToClipboard(currentMarkdown, t('contextPackModal.toastCopied'));
@@ -2114,7 +2782,7 @@ async function moveOrReorderTask(
     if (!hasRunning) {
       openLaunchConversationConfirmModal(feature, updatedTask, true);
     }
-  } else if (nextStatus === 'done' && !updatedTask.summary.trim()) {
+  } else if ((nextStatus === 'done' || nextStatus === 'in_review') && !updatedTask.summary.trim()) {
     if (isBrowserMode) {
       openRecordSummaryModal(updatedTask, nextStatus, true);
     } else {
@@ -2308,8 +2976,12 @@ function renderStorylineRailAndSwitcher(): void {
     ].join('');
   }
 
-  // Sync release filter options (sorted descending so newer versions appear first)
-  const releases = collectDistinctTaskReleases();
+  // Sync release filter options dynamically scoped by selected product/scope/archived state
+  const releases = collectDistinctTaskReleases({
+    project: state.projectFilter,
+    scope: state.scopeFilter,
+    includeArchived: state.showArchived,
+  });
   if (state.releaseFilter && !releases.includes(state.releaseFilter)) {
     state.releaseFilter = '';
   }
@@ -2436,7 +3108,7 @@ function renderStorylineBanner(feature: FeatureRecord | null): void {
           <div class="section-label">${escapeHtml(t('banner.decisionsTitle', { count: feature.decisions.length }))}</div>
           ${
             feature.decisions.length > 0
-              ? `<ul>${feature.decisions.map((d) => `<li>${escapeHtml(d)}</li>`).join('')}</ul>`
+              ? `<ul>${feature.decisions.map((d) => `<li>${renderInlineMarkdownToSafeHtml(d)}</li>`).join('')}</ul>`
               : `<div style="color:var(--text-3);margin-top:4px;">${escapeHtml(t('banner.noDecisions'))}</div>`
           }
         </div>
@@ -2488,7 +3160,7 @@ function renderStorylineBanner(feature: FeatureRecord | null): void {
         <button id="btn-new-task" class="btn btn-sm btn-primary">${escapeHtml(t('banner.newTask'))}</button>
       </div>
     </div>
-    ${feature.spec ? `<div class="banner-spec">${escapeHtml(feature.spec)}</div>` : ''}
+    ${feature.spec ? `<div class="banner-spec md-inline">${renderInlineMarkdownToSafeHtml(feature.spec)}</div>` : ''}
     <div class="banner-subbar">
       <div class="view-switcher">
         <button class="view-tab ${state.viewMode === 'kanban' ? 'active' : ''}" data-view="kanban">${escapeHtml(t('banner.tabKanban'))}</button>
@@ -2761,8 +3433,8 @@ function renderTimelineStage(feature: FeatureRecord): void {
                   ${task.commitHash ? `<span class="chip">${escapeHtml(task.commitHash)}</span>` : ''}
                 </div>
               </div>
-              ${task.description ? `<div style="margin-top:4px;color:var(--text-2);font-size:12px;">${escapeHtml(task.description)}</div>` : ''}
-              ${task.summary ? `<div class="timeline-summary">${escapeHtml(task.summary)}</div>` : ''}
+              ${task.description ? `<div class="md-content md-compact" style="margin-top:4px;color:var(--text-2);">${renderMarkdownToSafeHtml(task.description)}</div>` : ''}
+              ${task.summary ? `<div class="timeline-summary md-content md-compact">${renderMarkdownToSafeHtml(task.summary)}</div>` : ''}
               <div style="margin-top:8px;font-size:11.5px;color:var(--text-2);">
                 ${escapeHtml(t('timeline.linkedRunsLabel'))}${
                   runs.length > 0
@@ -2810,7 +3482,9 @@ function renderTaskDrawer(): void {
   const assigneeOptions = ASSIGNEES.map(
     (a) => `<option value="${a}" ${a === task.assignee ? 'selected' : ''}>${a}</option>`,
   ).join('');
-  const releaseDatalist = collectDistinctTaskReleases()
+  const releaseDatalist = collectDistinctTaskReleases({
+    project: feature.project || undefined,
+  })
     .map((r) => `<option value="${escapeHtml(r)}"></option>`)
     .join('');
 
@@ -2849,7 +3523,7 @@ function renderTaskDrawer(): void {
           <datalist id="drawer-release-suggestions">${releaseDatalist}</datalist>
         </label>
       </div>
-      ${task.description ? `<div style="color:var(--text-2);white-space:pre-wrap;">${escapeHtml(task.description)}</div>` : ''}
+      ${task.description ? `<div class="md-content md-compact" style="color:var(--text-2);">${renderMarkdownToSafeHtml(task.description)}</div>` : ''}
       <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;">
         ${
           isBrowserMode
@@ -2870,9 +3544,11 @@ function renderTaskDrawer(): void {
           <button id="d-manual-summary" class="btn btn-sm btn-ghost">${escapeHtml(t('drawer.editManually'))}</button>
         </div>
       </div>
-      <div style="color:${task.summary ? 'var(--text-1)' : 'var(--text-3)'};white-space:pre-wrap;font-size:12px;">
-        ${escapeHtml(task.summary || t('drawer.emptySummary'))}
-      </div>
+      ${
+        task.summary
+          ? `<div class="md-content md-compact" style="color:var(--text-1);">${renderMarkdownToSafeHtml(task.summary)}</div>`
+          : `<div style="color:var(--text-3);font-size:12px;">${escapeHtml(t('drawer.emptySummary'))}</div>`
+      }
     </div>
 
     <div class="drawer-section">
@@ -3081,6 +3757,7 @@ function renderStorylineApp(): void {
   }
 
   renderTopbarSyncStatus();
+  renderUnlinkedInboxButton();
   renderOfflineBanner();
   renderStorylineRailAndSwitcher();
   const activeFeature = getSelectedFeature();
@@ -3119,6 +3796,9 @@ async function initializeStorylineApp(): Promise<void> {
     } else {
       void openSyncSettingsModal();
     }
+  });
+  document.getElementById('btn-unlinked-inbox')?.addEventListener('click', () => {
+    openUnlinkedInboxModal();
   });
   document.getElementById('btn-sync-runs')?.addEventListener('click', () => {
     void triggerRunsStatusSync();
@@ -3204,6 +3884,7 @@ async function initializeStorylineApp(): Promise<void> {
   });
 
   if (isBrowserMode && browserClient) {
+    document.getElementById('btn-unlinked-inbox')?.classList.add('hidden');
     document.getElementById('btn-sync-runs')?.classList.add('hidden');
     state.canSendMessage = false;
     state.canUpdateContext = false;
@@ -3259,6 +3940,7 @@ async function initializeStorylineApp(): Promise<void> {
   } else {
     renderStorylineApp();
   }
+  void refreshUnlinkedConversations({ silent: true });
 }
 
 void initializeStorylineApp();
