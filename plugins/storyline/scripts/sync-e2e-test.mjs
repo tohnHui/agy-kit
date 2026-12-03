@@ -745,7 +745,118 @@ try {
   } finally {
     sseAbortController.abort();
   }
-  console.log('8. Standalone Browser HTTP UI, Context Pack, Export & SSE events PASSED');
+
+  // 8e. HTTP mode=index context pack, GET /api/v1/tasks/:id, GET /api/v1/search & merged MCP search_storyline
+  const bobRecordSumResp = await bobClient.callTool({
+    name: 'record_iteration_summary',
+    arguments: {
+      taskId: bobSharedTask.id,
+      summary: 'UNIQUE_FULL_SUMMARY_OMITTED_IN_INDEX',
+      nextStatus: 'done',
+      expectedVersion: bobSharedTask.version,
+    },
+  });
+  assertToolSuccess(bobRecordSumResp, 'Bob record_iteration_summary for index mode check');
+
+  const indexPackRes = await fetch(`${contextPackUrl}?mode=index&maxDoneTasks=50`, {
+    headers: { Authorization: `Bearer ${SYNC_TOKEN}` },
+  });
+  assert.equal(
+    indexPackRes.status,
+    200,
+    'Authenticated GET /api/v1/features/:id/context-pack?mode=index must return 200',
+  );
+  const indexPackBody = await indexPackRes.json();
+  assert.equal(indexPackBody.featureId, aliceLocalFeat.id);
+  assert.equal(indexPackBody.mode, 'index');
+  assert.ok(indexPackBody.markdown.includes(bobSharedTask.id), 'HTTP index pack missing task ID');
+  assert.ok(
+    indexPackBody.markdown.includes('get_task_detail'),
+    'HTTP index pack missing get_task_detail hint',
+  );
+  assert.equal(
+    indexPackBody.markdown.includes('UNIQUE_FULL_SUMMARY_OMITTED_IN_INDEX'),
+    false,
+    'HTTP index pack must omit full task summary',
+  );
+
+  const taskDetailUrl = `${syncServerUrl}/api/v1/tasks/${encodeURIComponent(aliceTask.id)}`;
+  const unauthTaskDetailRes = await fetch(taskDetailUrl);
+  assert.equal(unauthTaskDetailRes.status, 401, 'Unauthenticated GET /api/v1/tasks/:id must return 401');
+
+  const authTaskDetailRes = await fetch(taskDetailUrl, {
+    headers: { Authorization: `Bearer ${SYNC_TOKEN}` },
+  });
+  assert.equal(authTaskDetailRes.status, 200, 'Authenticated GET /api/v1/tasks/:id must return 200');
+  const authTaskDetailBody = await authTaskDetailRes.json();
+  assert.equal(authTaskDetailBody.task.id, aliceTask.id);
+  assert.equal(authTaskDetailBody.feature.id, aliceLocalFeat.id);
+  assert.ok(
+    Array.isArray(authTaskDetailBody.runs) &&
+      authTaskDetailBody.runs.some((r) => r.id === aliceRun.id),
+    'GET /api/v1/tasks/:id must return linked runs',
+  );
+
+  const searchHttpUrl = `${syncServerUrl}/api/v1/search?q=Alice&project=team-platform`;
+  const unauthSearchRes = await fetch(searchHttpUrl);
+  assert.equal(unauthSearchRes.status, 401, 'Unauthenticated GET /api/v1/search must return 401');
+
+  const authSearchRes = await fetch(searchHttpUrl, {
+    headers: { Authorization: `Bearer ${SYNC_TOKEN}` },
+  });
+  assert.equal(authSearchRes.status, 200, 'Authenticated GET /api/v1/search must return 200');
+  const authSearchBody = await authSearchRes.json();
+  assert.ok(Array.isArray(authSearchBody.hits) && authSearchBody.hits.length >= 1);
+  assert.equal(
+    authSearchBody.hits.some(
+      (h) => h.featureId === aliceLocalFeat.id || h.taskId === aliceTask.id,
+    ),
+    true,
+    'HTTP /api/v1/search must return matching shared hits',
+  );
+
+  // MCP search_storyline merges local + remote hits for Bob
+  const bobMergedSearchResp = await bobClient.callTool({
+    name: 'search_storyline',
+    arguments: { query: 'Bob' },
+  });
+  assertToolSuccess(bobMergedSearchResp, 'Bob search_storyline(all)');
+  const bobMergedHits = bobMergedSearchResp.structuredContent.hits;
+  assert.equal(
+    bobMergedHits.some((h) => h.featureId === bobLocalFeat.id && h.scope === 'local'),
+    true,
+    'Merged search_storyline must include Bob local feature hit',
+  );
+  assert.equal(
+    bobMergedHits.some((h) => h.taskId === bobSharedTask.id && h.scope === 'remote'),
+    true,
+    'Merged search_storyline must include Bob remote task hit',
+  );
+
+  const bobLocalSearchHits = (
+    await bobClient.callTool({
+      name: 'search_storyline',
+      arguments: { query: 'Bob', scope: 'local' },
+    })
+  ).structuredContent.hits;
+  assert.ok(bobLocalSearchHits.every((h) => h.scope === 'local'));
+  assert.equal(
+    bobLocalSearchHits.some((h) => h.featureId === bobLocalFeat.id),
+    true,
+  );
+
+  const bobRemoteSearchHits = (
+    await bobClient.callTool({
+      name: 'search_storyline',
+      arguments: { query: 'Bob', scope: 'remote' },
+    })
+  ).structuredContent.hits;
+  assert.ok(bobRemoteSearchHits.every((h) => h.scope === 'remote'));
+  assert.equal(
+    bobRemoteSearchHits.some((h) => h.taskId === bobSharedTask.id),
+    true,
+  );
+  console.log('8. Standalone Browser HTTP UI, Context Pack (full/index), Task Detail, Search, Export & SSE PASSED');
 
   // -------------------------------------------------------------------------
   // 9. Graceful offline degradation
@@ -799,7 +910,25 @@ try {
   assertToolSuccess(bobOfflineUpdateTaskResp, 'Bob update_task while offline');
   assert.equal(bobOfflineUpdateTaskResp.structuredContent.task.status, 'done');
   assert.equal(bobOfflineUpdateTaskResp.structuredContent.task.version, 2);
-  console.log('9. Graceful offline degradation & local CRUD while offline PASSED');
+
+  // MCP search_storyline gracefully falls back to local hits when remote is offline
+  const bobOfflineSearchResp = await bobClient.callTool({
+    name: 'search_storyline',
+    arguments: { query: 'Bob' },
+  });
+  assertToolSuccess(bobOfflineSearchResp, 'Bob search_storyline while remote offline');
+  const bobOfflineHits = bobOfflineSearchResp.structuredContent.hits;
+  assert.equal(
+    bobOfflineHits.some((h) => h.featureId === bobLocalFeat.id && h.scope === 'local'),
+    true,
+    'Offline search_storyline must still return local hits',
+  );
+  assert.equal(
+    bobOfflineHits.some((h) => h.taskId === bobSharedTask.id),
+    false,
+    'Offline search_storyline must omit unreachable remote hits',
+  );
+  console.log('9. Graceful offline degradation, local CRUD & offline search fallback PASSED');
 
   console.log('ALL STORYLINE SYNC E2E TESTS PASSED');
 } finally {

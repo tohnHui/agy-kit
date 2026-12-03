@@ -72,6 +72,295 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+
+// src/server/storylineQuery.ts
+var DEFAULT_SEARCH_LIMIT = 15;
+var MAX_SEARCH_LIMIT = 50;
+var MAX_SNIPPET_LENGTH = 160;
+var MAX_FOCUS_INDEX_TEXT_LENGTH = 200;
+function normalizeSearchLimit(rawLimit) {
+  if (typeof rawLimit !== "number" || !Number.isFinite(rawLimit)) {
+    return DEFAULT_SEARCH_LIMIT;
+  }
+  return Math.max(1, Math.min(MAX_SEARCH_LIMIT, Math.trunc(rawLimit)));
+}
+function collapseWhitespace(text) {
+  return text.replace(/\s+/g, " ").trim();
+}
+function truncateCompactText(text, maxLength) {
+  const clean = collapseWhitespace(text);
+  if (clean.length <= maxLength) return clean;
+  return `${clean.slice(0, Math.max(0, maxLength - 3)).trimEnd()}...`;
+}
+function extractMatchingSnippet(candidates, tokens) {
+  const normalizedCandidates = candidates.map((item) => collapseWhitespace(item)).filter((item) => item.length > 0);
+  for (const candidate of normalizedCandidates) {
+    const lower = candidate.toLowerCase();
+    let firstMatchIndex = -1;
+    for (const token of tokens) {
+      const idx = lower.indexOf(token);
+      if (idx !== -1 && (firstMatchIndex === -1 || idx < firstMatchIndex)) {
+        firstMatchIndex = idx;
+      }
+    }
+    if (firstMatchIndex !== -1) {
+      if (candidate.length <= MAX_SNIPPET_LENGTH) {
+        return candidate;
+      }
+      const leadPadding = 40;
+      const start = Math.max(0, firstMatchIndex - leadPadding);
+      const end = Math.min(candidate.length, start + MAX_SNIPPET_LENGTH - (start > 0 ? 3 : 0));
+      const prefix = start > 0 ? "..." : "";
+      const suffix = end < candidate.length ? "..." : "";
+      const sliceLimit = MAX_SNIPPET_LENGTH - prefix.length - suffix.length;
+      const body = candidate.slice(start, start + Math.max(0, sliceLimit)).trim();
+      return `${prefix}${body}${suffix}`;
+    }
+  }
+  return normalizedCandidates.length > 0 ? truncateCompactText(normalizedCandidates[0], MAX_SNIPPET_LENGTH) : "";
+}
+function countMatchedTokens(haystackLower, tokens) {
+  if (!haystackLower) return 0;
+  let matched = 0;
+  for (const token of tokens) {
+    if (haystackLower.includes(token)) {
+      matched += 1;
+    }
+  }
+  return matched;
+}
+function formatFeatureContextPack(input) {
+  const { feature, tasks: allTasks, runs, focusTaskId } = input;
+  const maxDoneTasks = input.maxDoneTasks ?? 5;
+  const mode = input.mode ?? "full";
+  const activeTasks = allTasks.filter((t) => t.status !== "done").sort((a, b) => a.order - b.order || b.updatedAt.localeCompare(a.updatedAt));
+  const allDoneTasks = allTasks.filter((t) => t.status === "done").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  let includedDoneTasks = allDoneTasks;
+  let omittedDoneCount = 0;
+  if (maxDoneTasks > 0 && allDoneTasks.length > maxDoneTasks) {
+    includedDoneTasks = allDoneTasks.slice(0, maxDoneTasks);
+    if (focusTaskId) {
+      const focusDone = allDoneTasks.find((t) => t.id === focusTaskId);
+      if (focusDone && !includedDoneTasks.some((t) => t.id === focusDone.id)) {
+        includedDoneTasks.push(focusDone);
+      }
+    }
+    omittedDoneCount = allDoneTasks.length - includedDoneTasks.length;
+  }
+  const tasksToRender = [...activeTasks, ...includedDoneTasks];
+  const runsByTask = /* @__PURE__ */ new Map();
+  for (const run of runs) {
+    if (run.deletedAt !== null || run.featureId !== feature.id) continue;
+    const list = runsByTask.get(run.taskId) ?? [];
+    list.push(run);
+    runsByTask.set(run.taskId, list);
+  }
+  const focusTask = focusTaskId ? allTasks.find((item) => item.id === focusTaskId) ?? null : null;
+  const lines = [
+    `# Storyline Context Pack: ${feature.title}`,
+    `- Feature ID: \`${feature.id}\`${feature.project ? ` | Project: \`${feature.project}\`` : ""}`,
+    ...focusTask ? [
+      `- \u5F53\u524D\u805A\u7126\u4EFB\u52A1: **${focusTask.title}** (Task ID: \`${focusTask.id}\`, \u72B6\u6001: \`${focusTask.status}\`)`
+    ] : [],
+    "",
+    "## \u5F53\u524D\u89C4\u683C\u8BF4\u660E (Spec)",
+    feature.spec || "\uFF08\u6682\u65E0\u8BF4\u660E\uFF09",
+    "",
+    "## \u5173\u952E\u8BBE\u8BA1\u51B3\u7B56\u4E0E\u7EA6\u675F (Decisions)",
+    ...feature.decisions.length > 0 ? feature.decisions.map((decision) => `- ${decision}`) : ["- \uFF08\u6682\u65E0\u8BB0\u5F55\uFF09"],
+    "",
+    "## \u6838\u5FC3\u6587\u4EF6\u6E05\u5355 (Key Files)",
+    ...feature.keyFiles.length > 0 ? feature.keyFiles.map((file) => `- \`${file}\``) : ["- \uFF08\u6682\u65E0\u8BB0\u5F55\uFF09"],
+    ""
+  ];
+  if (mode === "index") {
+    lines.push("## \u5386\u53F2\u8FED\u4EE3\u7D22\u5F15 (Iterations Index)");
+    if (tasksToRender.length === 0) {
+      lines.push("- \uFF08\u6682\u65E0\u8FED\u4EE3\u4EFB\u52A1\uFF09");
+    } else {
+      for (const task of tasksToRender) {
+        const releasePart = task.release ? ` | ${task.release}` : "";
+        const commitPart = task.commitHash ? ` | commit:${task.commitHash}` : "";
+        const hasSummary = task.summary.trim().length > 0;
+        const summaryPart = hasSummary ? " | \u6709\u6458\u8981" : "";
+        const focusBadge = task.id === focusTaskId ? " **[\u5F53\u524D\u8FED\u4EE3]**" : "";
+        lines.push(
+          `- [${task.status}] **${task.title}** (\`${task.id}\`${releasePart}${commitPart}${summaryPart})${focusBadge}`
+        );
+        if (task.id === focusTaskId) {
+          if (task.description) {
+            lines.push(`  - \u76EE\u6807: ${truncateCompactText(task.description, MAX_FOCUS_INDEX_TEXT_LENGTH)}`);
+          }
+          if (task.summary) {
+            lines.push(
+              `  - \u8FED\u4EE3\u6458\u8981: ${truncateCompactText(task.summary, MAX_FOCUS_INDEX_TEXT_LENGTH)}`
+            );
+          }
+        }
+      }
+      if (omittedDoneCount > 0) {
+        lines.push("");
+        lines.push(
+          `> \u6CE8\uFF1A\u4E3A\u63A7\u5236\u4E0A\u4E0B\u6587\u4F53\u79EF\uFF0C\u5DF2\u7701\u7565 ${omittedDoneCount} \u6761\u66F4\u65E9\u7684\u5DF2\u5B8C\u6210\u8FED\u4EE3\uFF08\u4F20 \`maxDoneTasks=0\` \u53EF\u67E5\u770B\u5168\u90E8\u7D22\u5F15\uFF09\u3002`
+        );
+      }
+    }
+    lines.push("");
+    lines.push(
+      "> \u5982\u9700\u67E5\u770B\u67D0\u6761\u5386\u53F2\u8FED\u4EE3\u7684\u8BE6\u7EC6\u4EA7\u51FA\u6458\u8981\u4E0E\u5173\u8054\u4F1A\u8BDD\uFF0C\u8BF7\u8C03\u7528 get_task_detail({ taskId }) \u6309\u9700\u62C9\u53D6\u3002"
+    );
+    lines.push("");
+  } else {
+    lines.push("## \u5386\u53F2\u8FED\u4EE3\u4E0E\u4EFB\u52A1\u8BB0\u5F55 (Iterations)");
+    if (tasksToRender.length === 0) {
+      lines.push("- \uFF08\u6682\u65E0\u8FED\u4EE3\u4EFB\u52A1\uFF09");
+    } else {
+      for (const task of tasksToRender) {
+        const linkedRuns = runsByTask.get(task.id) ?? [];
+        const convList = linkedRuns.map(
+          (run) => run.conversationTitle ? `${run.conversationTitle} (\`${run.conversationId}\`, ${run.status})` : `\`${run.conversationId}\`(${run.status})`
+        ).join(", ");
+        const ownerInfo = task.owner ? ` | Owner: \`${task.owner}\`` : "";
+        const releaseInfo = task.release ? ` | Release: \`${task.release}\`` : "";
+        const commitInfo = task.commitHash ? ` | commit: \`${task.commitHash}\`` : "";
+        const focusBadge = task.id === focusTaskId ? " **[\u5F53\u524D\u8FED\u4EE3]**" : "";
+        lines.push(`### [${task.status}] ${task.title}${focusBadge}`);
+        lines.push(
+          `- Task ID: \`${task.id}\` | Assignee: \`${task.assignee}\`${ownerInfo}${releaseInfo}${commitInfo}`
+        );
+        if (task.description) lines.push(`- \u76EE\u6807: ${task.description}`);
+        if (task.summary) lines.push(`- \u8FED\u4EE3\u6458\u8981: ${task.summary}`);
+        if (convList) lines.push(`- \u5173\u8054\u4F1A\u8BDD: ${convList}`);
+        lines.push("");
+      }
+      if (omittedDoneCount > 0) {
+        lines.push(
+          `> \u6CE8\uFF1A\u4E3A\u63A7\u5236\u4E0A\u4E0B\u6587\u4F53\u79EF\uFF0C\u5DF2\u7701\u7565 ${omittedDoneCount} \u6761\u66F4\u65E9\u7684\u5DF2\u5B8C\u6210\u8FED\u4EE3\uFF08\u53EF\u5728 Storyline \u9762\u677F\u9009\u62E9\u300C\u5168\u90E8\u5386\u53F2\u300D\u67E5\u770B\u5B8C\u6574\u5185\u5BB9\uFF09\u3002`
+        );
+        lines.push("");
+      }
+    }
+  }
+  lines.push("---");
+  lines.push(
+    "\u5B8C\u6210\u672C\u6B21\u8FED\u4EE3\u540E\uFF0C\u8BF7\u8C03\u7528 MCP \u5DE5\u5177 `record_iteration_summary` \u5199\u56DE\u6539\u52A8\u6458\u8981\u3001\u5173\u952E\u51B3\u7B56\u4E0E commitHash\uFF0C\u4FBF\u4E8E\u540E\u7EED\u8FED\u4EE3\u65E0\u7F1D\u8854\u63A5\u3002"
+  );
+  return lines.join("\n");
+}
+function searchBoardSnapshot(snapshot, filter) {
+  const normalizedQuery = filter.query.trim().toLowerCase();
+  const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) {
+    return [];
+  }
+  const projectFilter = filter.project?.trim() || "";
+  const releaseFilter = filter.release?.trim() || "";
+  const limit = normalizeSearchLimit(filter.limit);
+  const activeFeatures = snapshot.features.filter((feature) => {
+    if (feature.deletedAt !== null) return false;
+    if (projectFilter && feature.project !== projectFilter) return false;
+    return true;
+  });
+  const featureById = /* @__PURE__ */ new Map();
+  for (const feature of activeFeatures) {
+    featureById.set(feature.id, feature);
+  }
+  const hits = [];
+  if (!releaseFilter) {
+    for (const feature of activeFeatures) {
+      const titleLower = feature.title.toLowerCase();
+      const specLower = feature.spec.toLowerCase();
+      const decisionsText = feature.decisions.join(" | ");
+      const decisionsLower = decisionsText.toLowerCase();
+      const keyFilesText = feature.keyFiles.join(", ");
+      const keyFilesLower = keyFilesText.toLowerCase();
+      const projectLower = feature.project.toLowerCase();
+      const combined = `${titleLower}
+${decisionsLower}
+${projectLower}
+${keyFilesLower}
+${specLower}`;
+      if (!tokens.every((token) => combined.includes(token))) {
+        continue;
+      }
+      let score = 0;
+      score += countMatchedTokens(titleLower, tokens) * 10;
+      score += countMatchedTokens(decisionsLower, tokens) * 8;
+      score += countMatchedTokens(projectLower, tokens) * 6;
+      score += countMatchedTokens(keyFilesLower, tokens) * 5;
+      score += countMatchedTokens(specLower, tokens) * 3;
+      if (titleLower.includes(normalizedQuery)) score += 5;
+      if (decisionsLower.includes(normalizedQuery)) score += 4;
+      const snippet = extractMatchingSnippet(
+        [...feature.decisions, feature.spec, keyFilesText, feature.title],
+        tokens
+      );
+      hits.push({
+        entityType: "feature",
+        ...feature.scope ? { scope: feature.scope } : {},
+        featureId: feature.id,
+        featureTitle: feature.title,
+        project: feature.project,
+        snippet,
+        score,
+        updatedAt: feature.updatedAt
+      });
+    }
+  }
+  for (const task of snapshot.tasks) {
+    if (task.deletedAt !== null) continue;
+    const parentFeature = featureById.get(task.featureId);
+    if (!parentFeature) continue;
+    if (releaseFilter && task.release !== releaseFilter) continue;
+    const titleLower = task.title.toLowerCase();
+    const descriptionLower = task.description.toLowerCase();
+    const summaryLower = task.summary.toLowerCase();
+    const commitLower = task.commitHash.toLowerCase();
+    const releaseLower = task.release.toLowerCase();
+    const ownerLower = task.owner.toLowerCase();
+    const combined = `${titleLower}
+${commitLower}
+${releaseLower}
+${ownerLower}
+${summaryLower}
+${descriptionLower}`;
+    if (!tokens.every((token) => combined.includes(token))) {
+      continue;
+    }
+    let score = 0;
+    score += countMatchedTokens(titleLower, tokens) * 10;
+    score += countMatchedTokens(commitLower, tokens) * 8;
+    score += countMatchedTokens(releaseLower, tokens) * 6;
+    score += countMatchedTokens(ownerLower, tokens) * 5;
+    score += countMatchedTokens(summaryLower, tokens) * 4;
+    score += countMatchedTokens(descriptionLower, tokens) * 3;
+    if (titleLower.includes(normalizedQuery)) score += 5;
+    if (summaryLower.includes(normalizedQuery)) score += 3;
+    const snippet = extractMatchingSnippet(
+      [task.summary, task.description, task.title],
+      tokens
+    );
+    hits.push({
+      entityType: "task",
+      ...task.scope ? { scope: task.scope } : {},
+      featureId: parentFeature.id,
+      featureTitle: parentFeature.title,
+      project: parentFeature.project,
+      taskId: task.id,
+      taskTitle: task.title,
+      ...task.release ? { release: task.release } : {},
+      status: task.status,
+      ...task.commitHash ? { commitHash: task.commitHash } : {},
+      snippet,
+      score,
+      updatedAt: task.updatedAt
+    });
+  }
+  hits.sort((a, b) => b.score - a.score || b.updatedAt.localeCompare(a.updatedAt));
+  return hits.slice(0, limit);
+}
+
+// src/sync-server/sqliteStore.ts
 var ORDER_STEP = 1024;
 var MIN_ORDER_GAP = 1e-4;
 var EntityNotFoundError = class extends Error {
@@ -968,7 +1257,7 @@ var SqliteBoardStore = class _SqliteBoardStore {
       snapshot: await this.getBoardSnapshot()
     };
   }
-  async buildFeatureContextPack(featureId, focusTaskId, maxDoneTasks = 5) {
+  async buildFeatureContextPack(featureId, focusTaskId, maxDoneTasks = 5, mode = "full") {
     const featureRow = this.selectActiveFeatureRow(featureId);
     if (!featureRow) {
       throw new EntityNotFoundError("feature", featureId);
@@ -976,83 +1265,41 @@ var SqliteBoardStore = class _SqliteBoardStore {
     const feature = mapRowToFeatureRecord(featureRow);
     const taskRows = this.db.prepare("SELECT * FROM tasks WHERE featureId = ? AND deletedAt IS NULL").all(featureId);
     const allTasks = taskRows.map(mapRowToTaskRecord);
-    const activeTasks = allTasks.filter((t) => t.status !== "done").sort((a, b) => a.order - b.order || b.updatedAt.localeCompare(a.updatedAt));
-    const allDoneTasks = allTasks.filter((t) => t.status === "done").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    let includedDoneTasks = allDoneTasks;
-    let omittedDoneCount = 0;
-    if (maxDoneTasks > 0 && allDoneTasks.length > maxDoneTasks) {
-      includedDoneTasks = allDoneTasks.slice(0, maxDoneTasks);
-      if (focusTaskId) {
-        const focusDone = allDoneTasks.find((t) => t.id === focusTaskId);
-        if (focusDone && !includedDoneTasks.some((t) => t.id === focusDone.id)) {
-          includedDoneTasks.push(focusDone);
-        }
-      }
-      omittedDoneCount = allDoneTasks.length - includedDoneTasks.length;
-    }
-    const tasksToRender = [...activeTasks, ...includedDoneTasks];
     const runRows = this.db.prepare(
       "SELECT * FROM runs WHERE featureId = ? AND deletedAt IS NULL ORDER BY createdAt DESC, rowid DESC"
     ).all(featureId);
-    const runsByTask = /* @__PURE__ */ new Map();
-    for (const row of runRows) {
-      const run = mapRowToRunRecord(row);
-      const list = runsByTask.get(run.taskId) ?? [];
-      list.push(run);
-      runsByTask.set(run.taskId, list);
+    const runs = runRows.map(mapRowToRunRecord);
+    return formatFeatureContextPack({
+      feature,
+      tasks: allTasks,
+      runs,
+      focusTaskId,
+      maxDoneTasks,
+      mode
+    });
+  }
+  async getTaskDetail(taskId) {
+    const taskRow = this.selectActiveTaskRow(taskId);
+    if (!taskRow) {
+      throw new EntityNotFoundError("task", taskId);
     }
-    const focusTask = focusTaskId ? allTasks.find((item) => item.id === focusTaskId) ?? null : null;
-    const lines = [
-      `# Storyline Context Pack: ${feature.title}`,
-      `- Feature ID: \`${feature.id}\`${feature.project ? ` | Project: \`${feature.project}\`` : ""}`,
-      ...focusTask ? [
-        `- \u5F53\u524D\u805A\u7126\u4EFB\u52A1: **${focusTask.title}** (Task ID: \`${focusTask.id}\`, \u72B6\u6001: \`${focusTask.status}\`)`
-      ] : [],
-      "",
-      "## \u5F53\u524D\u89C4\u683C\u8BF4\u660E (Spec)",
-      feature.spec || "\uFF08\u6682\u65E0\u8BF4\u660E\uFF09",
-      "",
-      "## \u5173\u952E\u8BBE\u8BA1\u51B3\u7B56\u4E0E\u7EA6\u675F (Decisions)",
-      ...feature.decisions.length > 0 ? feature.decisions.map((decision) => `- ${decision}`) : ["- \uFF08\u6682\u65E0\u8BB0\u5F55\uFF09"],
-      "",
-      "## \u6838\u5FC3\u6587\u4EF6\u6E05\u5355 (Key Files)",
-      ...feature.keyFiles.length > 0 ? feature.keyFiles.map((file) => `- \`${file}\``) : ["- \uFF08\u6682\u65E0\u8BB0\u5F55\uFF09"],
-      "",
-      "## \u5386\u53F2\u8FED\u4EE3\u4E0E\u4EFB\u52A1\u8BB0\u5F55 (Iterations)"
-    ];
-    if (tasksToRender.length === 0) {
-      lines.push("- \uFF08\u6682\u65E0\u8FED\u4EE3\u4EFB\u52A1\uFF09");
-    } else {
-      for (const task of tasksToRender) {
-        const linkedRuns = runsByTask.get(task.id) ?? [];
-        const convList = linkedRuns.map(
-          (run) => run.conversationTitle ? `${run.conversationTitle} (\`${run.conversationId}\`, ${run.status})` : `\`${run.conversationId}\`(${run.status})`
-        ).join(", ");
-        const ownerInfo = task.owner ? ` | Owner: \`${task.owner}\`` : "";
-        const releaseInfo = task.release ? ` | Release: \`${task.release}\`` : "";
-        const commitInfo = task.commitHash ? ` | commit: \`${task.commitHash}\`` : "";
-        const focusBadge = task.id === focusTaskId ? " **[\u5F53\u524D\u8FED\u4EE3]**" : "";
-        lines.push(`### [${task.status}] ${task.title}${focusBadge}`);
-        lines.push(
-          `- Task ID: \`${task.id}\` | Assignee: \`${task.assignee}\`${ownerInfo}${releaseInfo}${commitInfo}`
-        );
-        if (task.description) lines.push(`- \u76EE\u6807: ${task.description}`);
-        if (task.summary) lines.push(`- \u8FED\u4EE3\u6458\u8981: ${task.summary}`);
-        if (convList) lines.push(`- \u5173\u8054\u4F1A\u8BDD: ${convList}`);
-        lines.push("");
-      }
-      if (omittedDoneCount > 0) {
-        lines.push(
-          `> \u6CE8\uFF1A\u4E3A\u63A7\u5236\u4E0A\u4E0B\u6587\u4F53\u79EF\uFF0C\u5DF2\u7701\u7565 ${omittedDoneCount} \u6761\u66F4\u65E9\u7684\u5DF2\u5B8C\u6210\u8FED\u4EE3\uFF08\u53EF\u5728 Storyline \u9762\u677F\u9009\u62E9\u300C\u5168\u90E8\u5386\u53F2\u300D\u67E5\u770B\u5B8C\u6574\u5185\u5BB9\uFF09\u3002`
-        );
-        lines.push("");
-      }
+    const task = mapRowToTaskRecord(taskRow);
+    const featureRow = this.selectActiveFeatureRow(task.featureId);
+    if (!featureRow) {
+      throw new EntityNotFoundError("feature", task.featureId);
     }
-    lines.push("---");
-    lines.push(
-      "\u5B8C\u6210\u672C\u6B21\u8FED\u4EE3\u540E\uFF0C\u8BF7\u8C03\u7528 MCP \u5DE5\u5177 `record_iteration_summary` \u5199\u56DE\u6539\u52A8\u6458\u8981\u3001\u5173\u952E\u51B3\u7B56\u4E0E commitHash\uFF0C\u4FBF\u4E8E\u540E\u7EED\u8FED\u4EE3\u65E0\u7F1D\u8854\u63A5\u3002"
-    );
-    return lines.join("\n");
+    const feature = mapRowToFeatureRecord(featureRow);
+    const runRows = this.db.prepare(
+      "SELECT * FROM runs WHERE taskId = ? AND deletedAt IS NULL ORDER BY createdAt DESC, rowid DESC"
+    ).all(task.id);
+    const runs = runRows.map(mapRowToRunRecord);
+    return { task, feature, runs };
+  }
+  async searchStoryline(filter) {
+    const snapshot = await this.getBoardSnapshot({
+      project: filter.project
+    });
+    return searchBoardSnapshot(snapshot, filter);
   }
 };
 
@@ -1485,6 +1732,20 @@ data: ${JSON.stringify(event)}
       writeJsonResponse(res, 200, snapshot);
       return;
     }
+    if (method === "GET" && pathname === "/api/v1/search") {
+      const query = (requestUrl.searchParams.get("q") ?? "").trim();
+      const project = requestUrl.searchParams.get("project")?.trim() || void 0;
+      const release = requestUrl.searchParams.get("release")?.trim() || void 0;
+      const rawLimit = readOptionalNonNegativeIntQueryParam(requestUrl.searchParams, "limit", 15);
+      const hits = await scopedStore.searchStoryline({
+        query,
+        project,
+        release,
+        limit: rawLimit > 0 ? rawLimit : 15
+      });
+      writeJsonResponse(res, 200, { query, hits });
+      return;
+    }
     if (method === "POST" && pathname === "/api/v1/features") {
       const body = await readJsonRequestBody(req);
       const feature = await scopedStore.createFeatureRecord({
@@ -1514,12 +1775,21 @@ data: ${JSON.stringify(event)}
         "maxDoneTasks",
         5
       );
+      const rawMode = requestUrl.searchParams.get("mode")?.trim();
+      let mode = "full";
+      if (rawMode !== void 0 && rawMode !== "") {
+        if (rawMode !== "full" && rawMode !== "index") {
+          throw new BadRequestError('Query parameter "mode" must be "full" or "index"');
+        }
+        mode = rawMode;
+      }
       const markdown = await scopedStore.buildFeatureContextPack(
         featureId,
         focusTaskId,
-        maxDoneTasks
+        maxDoneTasks,
+        mode
       );
-      writeJsonResponse(res, 200, { featureId, markdown });
+      writeJsonResponse(res, 200, { featureId, mode, markdown });
       return;
     }
     const featureMatch = pathname.match(/^\/api\/v1\/features\/([^/]+)$/);
@@ -1633,6 +1903,11 @@ data: ${JSON.stringify(event)}
     const taskMatch = pathname.match(/^\/api\/v1\/tasks\/([^/]+)$/);
     if (taskMatch) {
       const taskId = decodePathParamSafely(taskMatch[1]);
+      if (method === "GET") {
+        const detail = await scopedStore.getTaskDetail(taskId);
+        writeJsonResponse(res, 200, detail);
+        return;
+      }
       if (method === "PATCH") {
         const body = await readJsonRequestBody(req);
         const task = await scopedStore.updateTaskRecord({

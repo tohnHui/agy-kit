@@ -275,6 +275,8 @@ try {
     'link_conversation_run',
     'update_run',
     'get_feature_context_pack',
+    'get_task_detail',
+    'search_storyline',
     'reorder_task',
     'delete_run',
     'delete_task',
@@ -282,6 +284,11 @@ try {
     'export_board_json',
     'import_board_json',
     'sync_runs_status',
+    'generate_iteration_summary_draft',
+    'list_unlinked_conversations',
+    'dismiss_unlinked_conversations',
+    'suggest_conversation_assignments',
+    'apply_conversation_assignments',
   ]) {
     assert.ok(toolNames.includes(required), `Missing required tool: ${required}`);
   }
@@ -920,6 +927,198 @@ try {
   assert.equal(importReplaceResp.structuredContent.tasksCount, exportedBackup.tasks.length);
   assert.equal(importReplaceResp.structuredContent.runsCount, exportedBackup.runs.length);
   console.log('10. Export / Import JSON round-trip (merge & replace) PASSED');
+
+  // -------------------------------------------------------------------------
+  // 11. Progressive disclosure Context Pack (mode="index"), get_task_detail & search_storyline
+  // -------------------------------------------------------------------------
+  const indexPackResp = await client.callTool({
+    name: 'get_feature_context_pack',
+    arguments: { featureId: feat.id, mode: 'index', maxDoneTasks: 50 },
+  });
+  assert.ok(!indexPackResp.isError, 'get_feature_context_pack(index) failed');
+  assert.equal(indexPackResp.structuredContent.mode, 'index');
+  const indexPackText = String(indexPackResp.structuredContent.markdown ?? '');
+  assert.ok(indexPackText.includes('Iterations Index'), 'Index context pack missing Iterations Index header');
+  assert.ok(indexPackText.includes(task1.id), 'Index context pack missing task1 ID');
+  assert.ok(indexPackText.includes(task1.title), 'Index context pack missing task1 title');
+  assert.equal(
+    indexPackText.includes('已接入回调验签与幂等入库，单测通过'),
+    false,
+    'Index context pack must omit full task summary when not focused',
+  );
+  assert.ok(
+    indexPackText.includes('get_task_detail'),
+    'Index context pack must hint get_task_detail for on-demand expansion',
+  );
+
+  const taskDetailResp = await client.callTool({
+    name: 'get_task_detail',
+    arguments: { taskId: task1.id },
+  });
+  assertNoSnapshot(taskDetailResp, 'get_task_detail(task1)');
+  assert.equal(taskDetailResp.structuredContent.task.id, task1.id);
+  assert.equal(
+    taskDetailResp.structuredContent.task.summary,
+    '已接入回调验签与幂等入库，单测通过',
+  );
+  assert.equal(taskDetailResp.structuredContent.feature.id, feat.id);
+  assert.ok(Array.isArray(taskDetailResp.structuredContent.runs));
+
+  const alphaDetailResp = await client.callTool({
+    name: 'get_task_detail',
+    arguments: { taskId: alphaTask.id },
+  });
+  assertNoSnapshot(alphaDetailResp, 'get_task_detail(alphaTask)');
+  assert.equal(alphaDetailResp.structuredContent.task.id, alphaTask.id);
+  assert.equal(alphaDetailResp.structuredContent.feature.id, alphaFeat.id);
+  assert.ok(
+    alphaDetailResp.structuredContent.runs.some((r) => r.id === localRun.id),
+    'get_task_detail must return linked active runs',
+  );
+
+  const searchAllResp = await client.callTool({
+    name: 'search_storyline',
+    arguments: { query: '退款' },
+  });
+  assertNoSnapshot(searchAllResp, 'search_storyline(query)');
+  const searchAllHits = searchAllResp.structuredContent.hits;
+  assert.ok(Array.isArray(searchAllHits) && searchAllHits.length >= 2, 'Expected feature & task hits');
+  assert.equal(
+    searchAllHits.some((h) => h.entityType === 'feature' && h.featureId === feat.id),
+    true,
+    'search_storyline must match feature',
+  );
+  assert.equal(
+    searchAllHits.some((h) => h.entityType === 'task' && h.taskId === task1.id),
+    true,
+    'search_storyline must match task',
+  );
+  for (let i = 0; i < searchAllHits.length; i += 1) {
+    assert.ok(typeof searchAllHits[i].score === 'number' && searchAllHits[i].score > 0);
+    assert.ok(typeof searchAllHits[i].snippet === 'string' && searchAllHits[i].snippet.length > 0);
+    if (i > 0) {
+      assert.ok(
+        searchAllHits[i - 1].score >= searchAllHits[i].score,
+        'search_storyline hits must be sorted by descending score',
+      );
+    }
+  }
+
+  const searchByProjectOk = (
+    await client.callTool({
+      name: 'search_storyline',
+      arguments: { query: '退款', project: 'payments' },
+    })
+  ).structuredContent.hits;
+  assert.ok(searchByProjectOk.length >= 2, 'project filter should keep matching project hits');
+
+  const searchByProjectNone = (
+    await client.callTool({
+      name: 'search_storyline',
+      arguments: { query: '退款', project: 'proj-alpha' },
+    })
+  ).structuredContent.hits;
+  assert.equal(searchByProjectNone.length, 0, 'project filter should exclude non-matching projects');
+
+  const searchByReleaseOk = (
+    await client.callTool({
+      name: 'search_storyline',
+      arguments: { query: '退款', release: 'v7.1.0-sp1' },
+    })
+  ).structuredContent.hits;
+  assert.equal(searchByReleaseOk.length, 1);
+  assert.equal(searchByReleaseOk[0].entityType, 'task');
+  assert.equal(searchByReleaseOk[0].taskId, task1.id);
+  assert.equal(searchByReleaseOk[0].release, 'v7.1.0-sp1');
+
+  const searchByReleaseNone = (
+    await client.callTool({
+      name: 'search_storyline',
+      arguments: { query: '退款', release: 'v9.9.9' },
+    })
+  ).structuredContent.hits;
+  assert.equal(searchByReleaseNone.length, 0, 'release filter should exclude non-matching releases');
+  console.log('11. Progressive disclosure Context Pack (index), get_task_detail & search_storyline PASSED');
+
+  // -------------------------------------------------------------------------
+  // 12. Unlinked local conversation discovery, dismissal & batch assignment
+  // -------------------------------------------------------------------------
+  const listUnlinkedResp = await client.callTool({
+    name: 'list_unlinked_conversations',
+    arguments: { limit: 10 },
+  });
+  assert.ok(!listUnlinkedResp.isError, 'list_unlinked_conversations returned error');
+  assert.equal(typeof listUnlinkedResp.structuredContent.available, 'boolean');
+  assert.ok(Array.isArray(listUnlinkedResp.structuredContent.unlinked));
+
+  const dismissResp = await client.callTool({
+    name: 'dismiss_unlinked_conversations',
+    arguments: { conversationIds: ['conv-smoke-dismiss-01'] },
+  });
+  assert.ok(!dismissResp.isError, 'dismiss_unlinked_conversations returned error');
+  assert.equal(dismissResp.structuredContent.dismissedCount, 1);
+  assert.ok(dismissResp.structuredContent.totalDismissed >= 1);
+
+  const applyResp = await client.callTool({
+    name: 'apply_conversation_assignments',
+    arguments: {
+      assignments: [
+        {
+          conversationId: 'conv-smoke-triage-new-1',
+          conversationTitle: '实现未关联会话收件箱',
+          action: 'new_feature',
+          featureTitle: '本地会话智能归档',
+          project: 'storyline',
+          taskTitle: '收件箱弹窗与批量归档',
+        },
+        {
+          conversationId: 'conv-smoke-triage-attach-1',
+          conversationTitle: '补充退款幂等单测',
+          action: 'attach_feature',
+          featureId: feat.id,
+          taskTitle: 'v2 补充退款幂等单测',
+        },
+        {
+          conversationId: 'conv-smoke-triage-skip-1',
+          conversationTitle: '临时杂谈',
+          action: 'skip',
+        },
+      ],
+    },
+  });
+  assert.ok(!applyResp.isError, `apply_conversation_assignments failed: ${JSON.stringify(applyResp)}`);
+  const applyData = applyResp.structuredContent;
+  assert.equal(applyData.createdFeatures, 1);
+  assert.equal(applyData.createdTasks, 2);
+  assert.equal(applyData.linkedRuns, 2);
+  assert.equal(applyData.dismissed, 1);
+  assert.ok(applyData.snapshot && Array.isArray(applyData.snapshot.features));
+
+  const createdTriageFeat = applyData.snapshot.features.find(
+    (f) => f.title === '本地会话智能归档' && f.project === 'storyline',
+  );
+  assert.ok(createdTriageFeat, 'apply_conversation_assignments must create new feature');
+  assert.equal(
+    applyData.snapshot.runs.some(
+      (r) => r.conversationId === 'conv-smoke-triage-new-1' && r.featureId === createdTriageFeat.id,
+    ),
+    true,
+    'apply_conversation_assignments must link run to newly created feature',
+  );
+  assert.equal(
+    applyData.snapshot.runs.some(
+      (r) => r.conversationId === 'conv-smoke-triage-attach-1' && r.featureId === feat.id,
+    ),
+    true,
+    'apply_conversation_assignments must attach run to existing feature',
+  );
+
+  const ignoredPath = path.join(mainDir, 'ignored-conversations.json');
+  assert.equal(fs.existsSync(ignoredPath), true, 'ignored-conversations.json must be created');
+  const ignoredList = JSON.parse(fs.readFileSync(ignoredPath, 'utf8'));
+  assert.ok(ignoredList.includes('conv-smoke-dismiss-01'), 'dismissed ID must persist');
+  assert.ok(ignoredList.includes('conv-smoke-triage-skip-1'), 'skipped ID must persist');
+  console.log('12. Unlinked conversation discovery, dismissal & batch assignment PASSED');
 
   console.log('ALL STORYLINE FOUNDATION SMOKE TESTS PASSED');
 } finally {

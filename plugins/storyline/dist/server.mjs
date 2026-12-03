@@ -3258,8 +3258,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path5) {
-      let input = path5;
+    function removeDotSegments(path7) {
+      let input = path7;
       const output = [];
       let nextSlash = -1;
       let len = 0;
@@ -3333,11 +3333,11 @@ var require_utils = __commonJS({
       }
       return output.join("");
     }
-    function removeDotSegmentsRelative(path5) {
-      if (path5 === "" || path5[0] === "/") {
-        return removeDotSegments(path5);
+    function removeDotSegmentsRelative(path7) {
+      if (path7 === "" || path7[0] === "/") {
+        return removeDotSegments(path7);
       }
-      const segments = path5.split("/");
+      const segments = path7.split("/");
       const last = segments.length - 1;
       const output = [];
       let trailingDirectory = false;
@@ -3700,8 +3700,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path5 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path5 && path5 !== "/" ? path5 : void 0;
+        const path7 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path7 && path7 !== "/" ? path7 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -7238,12 +7238,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs5, exportName) {
+    function addFormats(ajv, list, fs7, exportName) {
       var _a;
       var _b;
       (_a = (_b = ajv.opts.code).formats) !== null && _a !== void 0 ? _a : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs5[f]);
+        ajv.addFormat(f, fs7[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7252,9 +7252,9 @@ var require_dist = __commonJS({
 });
 
 // src/server/index.ts
-import fs4 from "node:fs";
-import os3 from "node:os";
-import path4 from "node:path";
+import fs6 from "node:fs";
+import os4 from "node:os";
+import path6 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // node_modules/zod/v3/external.js
@@ -7735,8 +7735,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path5, errorMaps, issueData } = params;
-  const fullPath = [...path5, ...issueData.path || []];
+  const { data, path: path7, errorMaps, issueData } = params;
+  const fullPath = [...path7, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -7852,11 +7852,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path5, key) {
+  constructor(parent, value, path7, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path5;
+    this._path = path7;
     this._key = key;
   }
   get path() {
@@ -11494,10 +11494,10 @@ function assignProp(target, prop, value) {
     configurable: true
   });
 }
-function getElementAtPath(obj, path5) {
-  if (!path5)
+function getElementAtPath(obj, path7) {
+  if (!path7)
     return obj;
-  return path5.reduce((acc, key) => acc?.[key], obj);
+  return path7.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -11817,11 +11817,11 @@ function aborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path5, issues) {
+function prefixIssues(path7, issues) {
   return issues.map((iss) => {
     var _a;
     (_a = iss).path ?? (_a.path = []);
-    iss.path.unshift(path5);
+    iss.path.unshift(path7);
     return iss;
   });
 }
@@ -15234,11 +15234,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path5) {
-  if (path5.length === 0) {
+function getDotPath(path7) {
+  if (path7.length === 0) {
     return "object root";
   }
-  return path5.reduce((acc, seg, index) => {
+  return path7.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -22191,10 +22191,1156 @@ async function syncActiveRunsWithHost(store2, dataDir2) {
   };
 }
 
-// src/server/store.ts
-import fs2 from "node:fs";
-import path2 from "node:path";
+// src/server/backgroundSummarizer.ts
+import { spawn } from "node:child_process";
 import crypto from "node:crypto";
+import fs2 from "node:fs";
+import os3 from "node:os";
+import path2 from "node:path";
+var MAX_TOTAL_DIGEST_CHARS = 14e3;
+var MAX_SINGLE_MESSAGE_CHARS = 1200;
+var DEFAULT_AGY_TIMEOUT_MS = 9e4;
+var FILE_EDIT_TOOL_NAMES = /* @__PURE__ */ new Set([
+  "write_file",
+  "edit_file",
+  "write_to_file",
+  "replace_file_content",
+  "multi_replace_file_content"
+]);
+var ITERATION_SUMMARY_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["summary", "commitHash", "newDecisions", "newKeyFiles"],
+  properties: {
+    summary: {
+      type: "string",
+      description: "Concise summary of what was accomplished, verified, and changed in this iteration."
+    },
+    commitHash: {
+      type: "string",
+      description: "Latest relevant git commit hash if found in the transcript or context, otherwise empty string."
+    },
+    newDecisions: {
+      type: "array",
+      items: { type: "string" },
+      description: "New architectural or product design decisions introduced in this iteration (avoid duplicating existing decisions)."
+    },
+    newKeyFiles: {
+      type: "array",
+      items: { type: "string" },
+      description: "Key source/config files created or modified in this iteration (relative or clean paths)."
+    }
+  }
+};
+function resolveCandidateBrainRoots(dataDir2) {
+  const candidates = [];
+  if (dataDir2) {
+    candidates.push(path2.resolve(dataDir2, "..", "..", "brain"));
+  }
+  const home = os3.homedir();
+  candidates.push(path2.join(home, ".gemini", "antigravity", "brain"));
+  candidates.push(path2.join(home, ".gemini", "antigravity-cli", "brain"));
+  const seen = /* @__PURE__ */ new Set();
+  const existing = [];
+  for (const candidate of candidates) {
+    const normalized = path2.normalize(candidate).toLowerCase();
+    if (seen.has(normalized)) continue;
+    seen.add(normalized);
+    try {
+      if (fs2.existsSync(candidate) && fs2.statSync(candidate).isDirectory()) {
+        existing.push(candidate);
+      }
+    } catch {
+    }
+  }
+  return existing;
+}
+function findTranscriptFileForConversation(conversationId, brainRoots) {
+  let bestPath = null;
+  let bestMtimeMs = -1;
+  for (const root of brainRoots) {
+    const candidate = path2.join(root, conversationId, ".system_generated", "logs", "transcript.jsonl");
+    try {
+      if (!fs2.existsSync(candidate)) continue;
+      const stat = fs2.statSync(candidate);
+      if (stat.isFile() && stat.mtimeMs > bestMtimeMs) {
+        bestPath = candidate;
+        bestMtimeMs = stat.mtimeMs;
+      }
+    } catch {
+    }
+  }
+  return bestPath;
+}
+function unquoteToolArgValue(raw) {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith('"') && trimmed.endsWith('"') || trimmed.startsWith("'") && trimmed.endsWith("'")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (typeof parsed === "string") return parsed.trim();
+    } catch {
+      return trimmed.slice(1, -1).trim();
+    }
+  }
+  return trimmed;
+}
+function cleanUserMessageText(raw) {
+  let text = raw.trim();
+  const reqMatch = text.match(/<USER_REQUEST>\s*([\s\S]*?)\s*<\/USER_REQUEST>/i);
+  if (reqMatch && reqMatch[1]) {
+    text = reqMatch[1].trim();
+  }
+  text = text.replace(/<ADDITIONAL_METADATA>[\s\S]*?<\/ADDITIONAL_METADATA>/gi, "").trim();
+  return text;
+}
+function clipText(text, maxChars) {
+  const normalized = text.replace(/\r\n/g, "\n").trim();
+  if (normalized.length <= maxChars) return normalized;
+  return `${normalized.slice(0, Math.max(0, maxChars - 14)).trimEnd()}
+...[truncated]`;
+}
+function extractCommitHashesFromText(text) {
+  const hashes = [];
+  const patterns = [
+    // e.g. "[main 1a2b3c4] feat: ..." or "[detached HEAD 9f8e7d6] ..."
+    /\[[^\]]+\s+([0-9a-f]{7,40})\]/gi,
+    // e.g. "commit 1a2b3c4d5e6f7..."
+    /\bcommit\s+([0-9a-f]{7,40})\b/gi
+  ];
+  for (const regex of patterns) {
+    let match;
+    while ((match = regex.exec(text)) !== null) {
+      const hash = match[1]?.toLowerCase();
+      if (hash && /[a-f]/.test(hash) && /[0-9]/.test(hash)) {
+        hashes.push(hash);
+      }
+    }
+  }
+  return hashes;
+}
+function parseTranscriptFile(conversationId, filePath) {
+  let raw;
+  try {
+    raw = fs2.readFileSync(filePath, "utf8");
+  } catch {
+    return null;
+  }
+  const userMessages = [];
+  const assistantReplies = [];
+  const editedFilesSet = /* @__PURE__ */ new Set();
+  const commitHashesSet = /* @__PURE__ */ new Set();
+  const lines = raw.split(/\r?\n/);
+  let pendingRunCommandOutputs = 0;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let entry;
+    try {
+      entry = JSON.parse(trimmed);
+    } catch {
+      continue;
+    }
+    const entryType = (entry.type ?? "").trim();
+    const content = typeof entry.content === "string" ? entry.content.trim() : "";
+    if (entryType === "USER_INPUT" && content) {
+      const cleaned = cleanUserMessageText(content);
+      if (cleaned) {
+        userMessages.push(cleaned);
+      }
+      pendingRunCommandOutputs = 0;
+      continue;
+    }
+    if (entryType === "PLANNER_RESPONSE") {
+      if (content) {
+        assistantReplies.push(content);
+      }
+      const toolCalls = Array.isArray(entry.tool_calls) ? entry.tool_calls : [];
+      let runCmdCount = 0;
+      for (const tc of toolCalls) {
+        const toolName = (tc?.name ?? "").trim();
+        const args = tc?.args && typeof tc.args === "object" ? tc.args : void 0;
+        if (FILE_EDIT_TOOL_NAMES.has(toolName) && args) {
+          const rawPath = args.Path ?? args.path ?? args.TargetFile ?? args.targetFile ?? args.file_path ?? args.filePath;
+          const filePathVal = unquoteToolArgValue(rawPath);
+          if (filePathVal) {
+            editedFilesSet.add(filePathVal);
+          }
+        }
+        if (toolName === "run_command") {
+          runCmdCount += 1;
+        }
+      }
+      pendingRunCommandOutputs = runCmdCount;
+      continue;
+    }
+    if (content && (pendingRunCommandOutputs > 0 || entryType === "COMMAND_OUTPUT")) {
+      if (pendingRunCommandOutputs > 0) {
+        pendingRunCommandOutputs -= 1;
+      }
+      for (const hash of extractCommitHashesFromText(content)) {
+        commitHashesSet.add(hash);
+      }
+    }
+  }
+  if (userMessages.length === 0 && assistantReplies.length === 0 && editedFilesSet.size === 0 && commitHashesSet.size === 0) {
+    return null;
+  }
+  const initialUserMessage = userMessages[0] ?? "";
+  const recentUserMessages = userMessages.length > 1 ? userMessages.slice(-4) : [];
+  const recentAssistantReplies = assistantReplies.slice(-5);
+  return {
+    conversationId,
+    initialUserMessage,
+    recentUserMessages,
+    recentAssistantReplies,
+    editedFiles: Array.from(editedFilesSet),
+    commitHashes: Array.from(commitHashesSet)
+  };
+}
+function formatConversationDigestBlock(signals, budgetChars) {
+  const sections = [`### Conversation ${signals.conversationId}`];
+  if (signals.editedFiles.length > 0) {
+    sections.push(
+      `Edited/Written Files:
+${signals.editedFiles.slice(-30).map((f) => `- ${f}`).join("\n")}`
+    );
+  }
+  if (signals.commitHashes.length > 0) {
+    sections.push(`Git Commit Hashes Seen:
+${signals.commitHashes.slice(-8).map((h) => `- ${h}`).join("\n")}`);
+  }
+  if (signals.initialUserMessage) {
+    sections.push(`Initial User Goal:
+${clipText(signals.initialUserMessage, MAX_SINGLE_MESSAGE_CHARS)}`);
+  }
+  if (signals.recentUserMessages.length > 0) {
+    const recentUsers = signals.recentUserMessages.map((msg, idx) => `User (recent #${idx + 1}): ${clipText(msg, 700)}`).join("\n");
+    sections.push(`Recent User Turns:
+${recentUsers}`);
+  }
+  if (signals.recentAssistantReplies.length > 0) {
+    const recentReplies = signals.recentAssistantReplies.map((msg, idx) => `Assistant (recent #${idx + 1}): ${clipText(msg, MAX_SINGLE_MESSAGE_CHARS)}`).join("\n\n");
+    sections.push(`Recent/Final Assistant Replies:
+${recentReplies}`);
+  }
+  const combined = sections.join("\n\n");
+  if (combined.length <= budgetChars) return combined;
+  const headParts = [`### Conversation ${signals.conversationId}`];
+  if (signals.editedFiles.length > 0) {
+    headParts.push(
+      `Edited/Written Files:
+${signals.editedFiles.slice(-20).map((f) => `- ${f}`).join("\n")}`
+    );
+  }
+  if (signals.commitHashes.length > 0) {
+    headParts.push(`Git Commit Hashes Seen: ${signals.commitHashes.slice(-5).join(", ")}`);
+  }
+  if (signals.initialUserMessage) {
+    headParts.push(`Initial User Goal:
+${clipText(signals.initialUserMessage, 500)}`);
+  }
+  const head = headParts.join("\n\n");
+  const remaining = budgetChars - head.length - 30;
+  if (remaining <= 200) {
+    return clipText(head, budgetChars);
+  }
+  const tailParts = [];
+  if (signals.recentUserMessages.length > 0) {
+    tailParts.push(
+      signals.recentUserMessages.slice(-2).map((m) => `User: ${clipText(m, 400)}`).join("\n")
+    );
+  }
+  if (signals.recentAssistantReplies.length > 0) {
+    tailParts.push(
+      signals.recentAssistantReplies.slice(-3).map((m) => `Assistant: ${clipText(m, 800)}`).join("\n\n")
+    );
+  }
+  const tailText = tailParts.join("\n\n");
+  const clippedTail = tailText.length > remaining ? `...[truncated]
+${tailText.slice(tailText.length - remaining)}` : tailText;
+  return `${head}
+
+${clippedTail}`.slice(0, budgetChars);
+}
+function extractTranscriptDigestForConversations(conversationIds, dataDir2) {
+  const uniqueIds = Array.from(
+    new Set(conversationIds.map((id) => (id ?? "").trim()).filter(Boolean))
+  );
+  if (uniqueIds.length === 0) {
+    return { digest: "", usedIds: [] };
+  }
+  const brainRoots = resolveCandidateBrainRoots(dataDir2);
+  if (brainRoots.length === 0) {
+    return { digest: "", usedIds: [] };
+  }
+  const parsedList = [];
+  for (const convId of uniqueIds) {
+    const transcriptPath = findTranscriptFileForConversation(convId, brainRoots);
+    if (!transcriptPath) continue;
+    const parsed = parseTranscriptFile(convId, transcriptPath);
+    if (parsed) {
+      parsedList.push(parsed);
+    }
+  }
+  if (parsedList.length === 0) {
+    return { digest: "", usedIds: [] };
+  }
+  const separator = "\n\n---\n\n";
+  const totalOverhead = separator.length * Math.max(0, parsedList.length - 1);
+  const perConvBudget = Math.max(
+    800,
+    Math.floor((MAX_TOTAL_DIGEST_CHARS - totalOverhead) / parsedList.length)
+  );
+  const blocks = [];
+  const usedIds = [];
+  let totalChars = 0;
+  for (const parsed of parsedList) {
+    const remainingBudget = MAX_TOTAL_DIGEST_CHARS - totalChars - (blocks.length > 0 ? separator.length : 0);
+    if (remainingBudget < 300) break;
+    const blockBudget = Math.min(perConvBudget, remainingBudget);
+    const block = formatConversationDigestBlock(parsed, blockBudget);
+    if (!block) continue;
+    blocks.push(block);
+    usedIds.push(parsed.conversationId);
+    totalChars += block.length + (blocks.length > 1 ? separator.length : 0);
+  }
+  const digest = blocks.join(separator).slice(0, MAX_TOTAL_DIGEST_CHARS);
+  return { digest, usedIds };
+}
+function extractJsonFromModelOutput(rawText) {
+  const trimmed = String(rawText ?? "").trim();
+  if (!trimmed) {
+    throw new Error("Model returned empty output");
+  }
+  const tryParse = (candidate) => {
+    try {
+      return { ok: true, value: JSON.parse(candidate) };
+    } catch {
+      return { ok: false, value: null };
+    }
+  };
+  const direct = tryParse(trimmed);
+  if (direct.ok) {
+    const val = direct.value;
+    if (val && typeof val === "object" && !Array.isArray(val)) {
+      const record2 = val;
+      if (record2.structured_output && typeof record2.structured_output === "object") {
+        return record2.structured_output;
+      }
+      for (const envelopeKey of ["response", "result"]) {
+        const inner = record2[envelopeKey];
+        if (typeof inner === "string" && inner.trim()) {
+          const unwrapped = tryParse(inner.trim());
+          if (unwrapped.ok) return unwrapped.value;
+        } else if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+          return inner;
+        }
+      }
+    }
+    return val;
+  }
+  const fenceMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenceMatch && fenceMatch[1]) {
+    const fenced = tryParse(fenceMatch[1].trim());
+    if (fenced.ok) return fenced.value;
+  }
+  const firstBrace = trimmed.indexOf("{");
+  const lastBrace = trimmed.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    const sliced = tryParse(trimmed.slice(firstBrace, lastBrace + 1));
+    if (sliced.ok) return sliced.value;
+  }
+  throw new Error(`Failed to parse JSON from model output: ${trimmed.slice(0, 180)}`);
+}
+function ensureSummarizerWorkDir() {
+  const isolatedDir = path2.join(os3.tmpdir(), "storyline-summarizer-cwd");
+  try {
+    fs2.mkdirSync(isolatedDir, { recursive: true });
+    return isolatedDir;
+  } catch {
+    return os3.tmpdir();
+  }
+}
+function resolveAgyBinaryCandidates() {
+  const envBin = process.env.AGY_BIN?.trim();
+  if (envBin) {
+    return [envBin];
+  }
+  if (process.platform === "win32") {
+    return ["agy", "agy.cmd"];
+  }
+  return ["agy"];
+}
+function spawnAgyOnce(options) {
+  const { bin, args, cwd, timeoutMs } = options;
+  const isCmdScript = process.platform === "win32" && /\.(cmd|bat)$/i.test(bin);
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, {
+      cwd,
+      windowsHide: true,
+      shell: isCmdScript,
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try {
+        child.kill();
+      } catch {
+      }
+      reject(new Error(`agy -p timed out after ${timeoutMs}ms`));
+    }, timeoutMs + 5e3);
+    child.stdout.on("data", (chunk) => stdoutChunks.push(chunk));
+    child.stderr.on("data", (chunk) => stderrChunks.push(chunk));
+    child.on("error", (err) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      const stdout = Buffer.concat(stdoutChunks).toString("utf8");
+      const stderr = Buffer.concat(stderrChunks).toString("utf8");
+      if (code !== 0) {
+        reject(new Error(`agy -p exited with code ${code}: ${(stderr || stdout).trim().slice(0, 300)}`));
+        return;
+      }
+      resolve(stdout);
+    });
+  });
+}
+async function invokeHeadlessAgyStructured(prompt, schema, timeoutMs = DEFAULT_AGY_TIMEOUT_MS) {
+  const isolatedDir = ensureSummarizerWorkDir();
+  const schemaId = crypto.randomBytes(6).toString("hex");
+  const schemaPath = path2.join(isolatedDir, `storyline-summary-schema-${schemaId}.json`);
+  fs2.writeFileSync(schemaPath, JSON.stringify(schema), "utf8");
+  const safePrompt = prompt.length > 26e3 ? `${prompt.slice(0, 26e3)}
+[truncated]` : prompt;
+  const timeoutSec = Math.max(20, Math.ceil(timeoutMs / 1e3));
+  const args = [
+    "-p",
+    safePrompt,
+    "--output-format",
+    "json",
+    "--json-schema",
+    schemaPath,
+    "--effort",
+    "low",
+    "--disable-slash-commands",
+    "--print-timeout",
+    `${timeoutSec}s`
+  ];
+  try {
+    const candidates = resolveAgyBinaryCandidates();
+    let lastError = null;
+    for (let i = 0; i < candidates.length; i += 1) {
+      const bin = candidates[i];
+      try {
+        const rawOut = await spawnAgyOnce({ bin, args, cwd: isolatedDir, timeoutMs });
+        return extractJsonFromModelOutput(rawOut);
+      } catch (err) {
+        lastError = err;
+        const errCode = err?.code;
+        if (errCode === "ENOENT" && i < candidates.length - 1) {
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastError ?? new Error("Unable to invoke agy CLI");
+  } finally {
+    try {
+      fs2.unlinkSync(schemaPath);
+    } catch {
+    }
+  }
+}
+function normalizeStringArray(value, maxItems = 12) {
+  if (!Array.isArray(value)) return [];
+  const result = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of value) {
+    if (typeof item !== "string") continue;
+    const cleaned = item.trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+    if (result.length >= maxItems) break;
+  }
+  return result;
+}
+function coerceIterationSummaryDraft(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Structured output is not a JSON object");
+  }
+  const obj = raw;
+  const summary = typeof obj.summary === "string" ? obj.summary.trim() : "";
+  if (!summary) {
+    throw new Error("Structured output missing non-empty summary");
+  }
+  const commitHash = typeof obj.commitHash === "string" ? obj.commitHash.trim() : "";
+  const newDecisions = normalizeStringArray(obj.newDecisions, 10);
+  const newKeyFiles = normalizeStringArray(obj.newKeyFiles, 20);
+  return {
+    summary,
+    commitHash,
+    newDecisions,
+    newKeyFiles
+  };
+}
+function buildSummarizerPrompt(params) {
+  const isZh = params.locale === "zh";
+  const languageDirective = isZh ? "\u8BF7\u4F7F\u7528\u7B80\u4F53\u4E2D\u6587\u64B0\u5199 summary \u548C newDecisions\uFF08\u4EE3\u7801\u3001\u6587\u4EF6\u8DEF\u5F84\u3001\u6807\u8BC6\u7B26\u4FDD\u6301\u539F\u6587\uFF09\u3002" : "Write summary and newDecisions in concise English (keep code, file paths, and identifiers verbatim).";
+  const instructions = isZh ? [
+    "\u4F60\u662F\u4E00\u4E2A\u5DE5\u7A0B\u8FED\u4EE3\u603B\u7ED3\u52A9\u624B\u3002\u8BF7\u6839\u636E\u4E0B\u65B9 Feature \u4E0A\u4E0B\u6587\u3001Task \u4FE1\u606F\u4EE5\u53CA\u5173\u8054\u4F1A\u8BDD\u8BB0\u5F55\uFF0C\u751F\u6210\u7ED3\u6784\u5316\u7684\u8FED\u4EE3\u603B\u7ED3\u8349\u7A3F\u3002",
+    languageDirective,
+    "\u8981\u6C42\uFF1A",
+    "1. summary\uFF1A2~5 \u53E5\u7CBE\u70BC\u603B\u7ED3\u672C\u6B21\u8FED\u4EE3\u5B9E\u9645\u5B8C\u6210\u7684\u5185\u5BB9\u3001\u6838\u5FC3\u6539\u52A8\u4E0E\u9A8C\u8BC1\u60C5\u51B5\uFF1B\u4E0D\u8981\u7F16\u9020\u672A\u5728\u4E0A\u4E0B\u6587\u4E2D\u51FA\u73B0\u7684\u4E8B\u5B9E\u3002",
+    '2. commitHash\uFF1A\u82E5\u4F1A\u8BDD\u6216\u4E0A\u4E0B\u6587\u4E2D\u51FA\u73B0\u672C\u6B21\u8FED\u4EE3\u76F8\u5173\u7684 git commit hash\uFF0C\u586B\u5199\u6700\u65B0\u7684\u77ED/\u957F hash\uFF1B\u6CA1\u6709\u5219\u7559\u7A7A\u5B57\u7B26\u4E32 ""\u3002',
+    "3. newDecisions\uFF1A\u53EA\u63D0\u70BC\u672C\u6B21\u8FED\u4EE3\u65B0\u589E\u7684\u5173\u952E\u67B6\u6784/\u8BBE\u8BA1\u51B3\u7B56\u6216\u7EA6\u675F\uFF0C\u4E0D\u8981\u91CD\u590D\u201C\u5DF2\u6709\u51B3\u7B56\u201D\u4E2D\u5DF2\u5217\u51FA\u7684\u6761\u76EE\uFF1B\u6CA1\u6709\u5219\u8FD4\u56DE\u7A7A\u6570\u7EC4 []\u3002",
+    "4. newKeyFiles\uFF1A\u5217\u51FA\u672C\u6B21\u8FED\u4EE3\u65B0\u589E\u6216\u4FEE\u6539\u7684\u6838\u5FC3\u6587\u4EF6\uFF08\u5C3D\u91CF\u7528\u9879\u76EE\u76F8\u5BF9\u8DEF\u5F84\uFF0C\u53BB\u91CD\uFF0C\u4E0D\u8981\u5305\u542B\u4E34\u65F6\u6587\u4EF6\uFF09\uFF1B\u6CA1\u6709\u5219\u8FD4\u56DE\u7A7A\u6570\u7EC4 []\u3002",
+    "5. \u4EC5\u8F93\u51FA\u7B26\u5408 JSON Schema \u7684 JSON \u5BF9\u8C61\uFF0C\u4E0D\u8981\u5305\u542B\u989D\u5916\u89E3\u91CA\u6587\u672C\u3002"
+  ].join("\n") : [
+    "You are an engineering iteration summarizer. Based on the Feature context, Task details, and linked conversation transcripts below, produce a structured iteration summary draft.",
+    languageDirective,
+    "Requirements:",
+    "1. summary: 2-5 concise sentences describing what was implemented, key changes, and verification results. Do not fabricate facts not present in the context.",
+    '2. commitHash: The latest relevant git commit hash seen in the transcript or context, or "" if none.',
+    "3. newDecisions: Only new architectural/product decisions or constraints introduced in this iteration (do not duplicate Existing Decisions). Return [] if none.",
+    "4. newKeyFiles: Key files created or modified in this iteration (prefer clean relative paths, deduplicated, no temp files). Return [] if none.",
+    "5. Output only a JSON object matching the JSON Schema."
+  ].join("\n");
+  const sections = [
+    instructions,
+    "",
+    "## Feature Context",
+    `- Title: ${params.featureTitle}`,
+    params.featureProject ? `- Project: ${params.featureProject}` : "",
+    params.featureSpec ? `- Spec:
+${clipText(params.featureSpec, 1500)}` : "",
+    params.existingDecisions.length > 0 ? `- Existing Decisions:
+${params.existingDecisions.map((d) => `  - ${d}`).join("\n")}` : "- Existing Decisions: (none)",
+    params.existingKeyFiles.length > 0 ? `- Existing Key Files:
+${params.existingKeyFiles.map((f) => `  - ${f}`).join("\n")}` : "- Existing Key Files: (none)",
+    "",
+    "## Task Details",
+    `- Title: ${params.taskTitle}`,
+    `- Status: ${params.taskStatus}`,
+    params.taskDescription ? `- Description:
+${clipText(params.taskDescription, 1500)}` : "- Description: (none)",
+    params.existingSummary ? `- Existing Summary:
+${clipText(params.existingSummary, 800)}` : "",
+    params.existingCommitHash ? `- Existing Commit Hash: ${params.existingCommitHash}` : "",
+    params.runsMeta ? `- Linked Runs:
+${params.runsMeta}` : ""
+  ].filter(Boolean);
+  if (params.extraHint?.trim()) {
+    sections.push("", "## Extra User Hint", clipText(params.extraHint.trim(), 1200));
+  }
+  if (params.transcriptDigest) {
+    sections.push("", "## Linked Conversation Transcript Digest", params.transcriptDigest);
+  } else {
+    sections.push(
+      "",
+      "## Linked Conversation Transcript Digest",
+      "(No local transcript.jsonl found for linked conversations; summarize strictly from the Feature/Task metadata and Extra Hint above.)"
+    );
+  }
+  return sections.join("\n");
+}
+async function generateBackgroundIterationSummary(options) {
+  const locale = options.locale === "en" ? "en" : "zh";
+  let detail;
+  try {
+    detail = await options.store.getTaskDetail(options.taskId);
+  } catch (err) {
+    return {
+      available: false,
+      usedConversationIds: [],
+      reason: err instanceof Error ? err.message : String(err)
+    };
+  }
+  const { task, feature, runs } = detail;
+  const activeRuns = runs.filter((run) => run.deletedAt === null);
+  const sortedRuns = [...activeRuns].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const candidateConvIds = sortedRuns.map((r) => r.conversationId);
+  const { digest, usedIds } = extractTranscriptDigestForConversations(
+    candidateConvIds,
+    options.dataDir
+  );
+  const runsMeta = sortedRuns.slice(0, 10).map(
+    (run) => `  - ${run.conversationId} (${run.status})${run.conversationTitle ? ` \u2014 ${run.conversationTitle}` : ""}${run.note ? `: ${run.note}` : ""}`
+  ).join("\n");
+  const prompt = buildSummarizerPrompt({
+    locale,
+    featureTitle: feature.title,
+    featureProject: feature.project,
+    featureSpec: feature.spec,
+    existingDecisions: feature.decisions,
+    existingKeyFiles: feature.keyFiles,
+    taskTitle: task.title,
+    taskDescription: task.description,
+    taskStatus: task.status,
+    existingSummary: task.summary,
+    existingCommitHash: task.commitHash,
+    runsMeta,
+    extraHint: options.extraHint,
+    transcriptDigest: digest
+  });
+  try {
+    const rawResult = await invokeHeadlessAgyStructured(
+      prompt,
+      ITERATION_SUMMARY_SCHEMA,
+      DEFAULT_AGY_TIMEOUT_MS
+    );
+    const draft = coerceIterationSummaryDraft(rawResult);
+    return {
+      available: true,
+      draft,
+      usedConversationIds: usedIds
+    };
+  } catch (err) {
+    const errCode = err?.code;
+    const message = err instanceof Error ? err.message : String(err);
+    const reason = errCode === "ENOENT" ? locale === "zh" ? "\u672A\u627E\u5230\u672C\u5730 agy CLI \u53EF\u6267\u884C\u6587\u4EF6\uFF0C\u65E0\u6CD5\u6267\u884C\u540E\u53F0\u81EA\u52A8\u603B\u7ED3\u3002" : "Local agy CLI binary not found (ENOENT); background summary unavailable." : message;
+    return {
+      available: false,
+      usedConversationIds: usedIds,
+      reason
+    };
+  }
+}
+
+// src/server/conversationDiscovery.ts
+import fs3 from "node:fs";
+import path3 from "node:path";
+var IGNORED_CONVERSATIONS_FILENAME = "ignored-conversations.json";
+var MAX_TRIAGE_CONVERSATIONS = 15;
+var TEMP_ISOLATED_DIR_MARKERS = ["agy-insights-isolated-cwd", "storyline-summarizer-cwd"];
+var NOISE_CONVERSATION_TITLES = /* @__PURE__ */ new Set([
+  "hi",
+  "hello",
+  "general greeting",
+  "casual greeting",
+  "new conversation greeting"
+]);
+var SUBAGENT_PROMPT_PREVIEW_REGEX = /^(You are |Analyze this single|Analyze the following|Fix the following|Write the At a Glance)/i;
+var CONVERSATION_ASSIGNMENT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["suggestions"],
+  properties: {
+    suggestions: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: [
+          "conversationId",
+          "action",
+          "featureId",
+          "suggestedFeatureTitle",
+          "suggestedProject",
+          "suggestedTaskTitle",
+          "reason"
+        ],
+        properties: {
+          conversationId: {
+            type: "string",
+            description: "Exact conversation ID from the input list."
+          },
+          action: {
+            type: "string",
+            enum: ["attach_feature", "new_feature", "skip"],
+            description: "attach_feature to map to an existing feature, new_feature to propose a new feature, or skip for noise/non-trackable chats."
+          },
+          featureId: {
+            type: "string",
+            description: 'Existing active feature ID when action is attach_feature; otherwise empty string "".'
+          },
+          suggestedFeatureTitle: {
+            type: "string",
+            description: 'Proposed feature title when action is new_feature (reuse the exact same title for conversations belonging to the same new feature); otherwise empty string "".'
+          },
+          suggestedProject: {
+            type: "string",
+            description: 'Proposed project/product name when action is new_feature (prefer detectedProduct when appropriate); otherwise empty string "".'
+          },
+          suggestedTaskTitle: {
+            type: "string",
+            description: 'Concise iteration task title describing the work in this conversation (empty string "" if action is skip).'
+          },
+          reason: {
+            type: "string",
+            description: "One concise sentence explaining why this classification was chosen."
+          }
+        }
+      }
+    }
+  }
+};
+function resolveIgnoredConversationsPath(dataDir2) {
+  return path3.join(dataDir2, IGNORED_CONVERSATIONS_FILENAME);
+}
+function readIgnoredConversationIds(dataDir2) {
+  if (!dataDir2) return /* @__PURE__ */ new Set();
+  const filePath = resolveIgnoredConversationsPath(dataDir2);
+  if (!fs3.existsSync(filePath)) return /* @__PURE__ */ new Set();
+  try {
+    const raw = fs3.readFileSync(filePath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return /* @__PURE__ */ new Set();
+    const ids = /* @__PURE__ */ new Set();
+    for (const item of parsed) {
+      if (typeof item === "string") {
+        const trimmed = item.trim();
+        if (trimmed) ids.add(trimmed);
+      }
+    }
+    return ids;
+  } catch {
+    return /* @__PURE__ */ new Set();
+  }
+}
+function writeIgnoredConversationIdsAtomic(dataDir2, ids) {
+  fs3.mkdirSync(dataDir2, { recursive: true });
+  const filePath = resolveIgnoredConversationsPath(dataDir2);
+  const serialized = JSON.stringify(ids, null, 2);
+  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  fs3.writeFileSync(tempPath, serialized, "utf8");
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    try {
+      fs3.renameSync(tempPath, filePath);
+      return;
+    } catch (err) {
+      const code = err.code;
+      if (code !== "EPERM" && code !== "EBUSY") {
+        try {
+          fs3.rmSync(tempPath, { force: true });
+        } catch {
+        }
+        throw err;
+      }
+    }
+  }
+  fs3.writeFileSync(filePath, serialized, "utf8");
+  fs3.rmSync(tempPath, { force: true });
+}
+function dismissLocalConversations(dataDir2, conversationIds) {
+  const merged = readIgnoredConversationIds(dataDir2);
+  for (const rawId of conversationIds) {
+    const id = (rawId ?? "").trim();
+    if (id) {
+      merged.add(id);
+    }
+  }
+  const ordered = Array.from(merged);
+  writeIgnoredConversationIdsAtomic(dataDir2, ordered);
+  return ordered.length;
+}
+function safeDecodeUriSegment(raw) {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+function extractDetectedProductFromWorkspaceUris(rawWorkspaceUris) {
+  const trimmed = (rawWorkspaceUris ?? "").trim();
+  if (!trimmed) return "";
+  let firstUri = "";
+  if (trimmed.startsWith("[")) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) {
+        for (const entry of parsed) {
+          if (typeof entry === "string" && entry.trim()) {
+            firstUri = entry.trim();
+            break;
+          }
+        }
+      }
+    } catch {
+    }
+  }
+  if (!firstUri) {
+    const parts = trimmed.split(/[\r\n,;]+/).map((part) => part.trim()).filter(Boolean);
+    firstUri = parts[0] ?? "";
+  }
+  if (!firstUri) return "";
+  const decoded = safeDecodeUriSegment(firstUri).replace(/^file:\/\//i, "").replace(/[\\/]+$/, "");
+  const segments = decoded.split(/[\\/]+/).map((seg) => seg.trim()).filter(Boolean);
+  return segments.length > 0 ? segments[segments.length - 1] : "";
+}
+function isTempIsolatedWorkspace(workspaceUris) {
+  const lower = (workspaceUris ?? "").toLowerCase();
+  if (!lower) return false;
+  return TEMP_ISOLATED_DIR_MARKERS.some((marker) => lower.includes(marker));
+}
+function isNoiseConversationTitle(title) {
+  const normalized = title.trim().toLowerCase().replace(/[.!?。！？]+$/g, "").trim();
+  return normalized.length > 0 && NOISE_CONVERSATION_TITLES.has(normalized);
+}
+function isSubagentPromptPreview(preview) {
+  const trimmed = (preview ?? "").trim();
+  if (!trimmed) return false;
+  return SUBAGENT_PROMPT_PREVIEW_REGEX.test(trimmed);
+}
+function readChildConversationIdsFromDb(db) {
+  const childIds = /* @__PURE__ */ new Set();
+  try {
+    const tableRow = db.prepare(
+      `SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'conversation_parents' LIMIT 1`
+    ).get();
+    if (!tableRow?.name) return childIds;
+    const columns = db.prepare(`PRAGMA table_info(conversation_parents)`).all();
+    const colNames = new Set(columns.map((c) => (c.name ?? "").trim()));
+    const childColumn = colNames.has("child_conversation_id") ? "child_conversation_id" : colNames.has("conversation_id") ? "conversation_id" : null;
+    if (!childColumn) return childIds;
+    const rows = db.prepare(`SELECT ${childColumn} AS child_id FROM conversation_parents`).all();
+    for (const row of rows) {
+      const id = (row.child_id ?? "").trim();
+      if (id) childIds.add(id);
+    }
+  } catch {
+  }
+  return childIds;
+}
+async function listUnlinkedLocalConversations(options) {
+  const dbPaths = resolveCandidateSummaryDbPaths(options.dataDir);
+  if (dbPaths.length === 0) {
+    return {
+      available: false,
+      reason: "\u672A\u627E\u5230\u672C\u5730 conversation_summaries.db\uFF0C\u65E0\u6CD5\u626B\u63CF\u672A\u5173\u8054\u4F1A\u8BDD\u3002",
+      unlinked: []
+    };
+  }
+  let DatabaseSyncCtor;
+  try {
+    const sqliteMod = await import("node:sqlite");
+    DatabaseSyncCtor = sqliteMod.DatabaseSync;
+  } catch (err) {
+    return {
+      available: false,
+      reason: `\u5F53\u524D Node \u8FD0\u884C\u65F6\u4E0D\u652F\u6301 node:sqlite (${err instanceof Error ? err.message : String(err)})\u3002`,
+      unlinked: []
+    };
+  }
+  const snapshot = await options.store.getBoardSnapshot({ includeDeleted: true });
+  const linkedIds = /* @__PURE__ */ new Set();
+  for (const run of snapshot.runs) {
+    const convId = (run.conversationId ?? "").trim();
+    if (convId) linkedIds.add(convId);
+  }
+  const ignoredIds = readIgnoredConversationIds(options.dataDir);
+  const byId = /* @__PURE__ */ new Map();
+  const allChildIds = /* @__PURE__ */ new Set();
+  for (const dbPath of dbPaths) {
+    let db = null;
+    try {
+      db = new DatabaseSyncCtor(dbPath, { readOnly: true });
+      const childIds = readChildConversationIdsFromDb(db);
+      for (const childId of childIds) {
+        allChildIds.add(childId);
+      }
+      const rows = db.prepare(
+        `SELECT conversation_id, title, preview, status, last_modified_time, workspace_uris
+           FROM conversation_summaries
+           WHERE (parent_conversation_id IS NULL OR parent_conversation_id = '')
+             AND (nesting_depth IS NULL OR nesting_depth = 0)
+           ORDER BY last_modified_time DESC
+           LIMIT 500`
+      ).all();
+      for (const row of rows) {
+        const id = (row.conversation_id ?? "").trim();
+        if (!id) continue;
+        if (linkedIds.has(id) || ignoredIds.has(id) || childIds.has(id)) continue;
+        const workspaceUris = (row.workspace_uris ?? "").trim();
+        if (isTempIsolatedWorkspace(workspaceUris)) continue;
+        const cleanTitle = (row.title ?? "").trim();
+        const cleanPreview = (row.preview ?? "").trim();
+        if (!cleanTitle && !cleanPreview) continue;
+        if (cleanTitle && isNoiseConversationTitle(cleanTitle)) continue;
+        if (isSubagentPromptPreview(cleanPreview)) continue;
+        const updatedAt = normalizeDbTimestamp(row.last_modified_time);
+        const existing = byId.get(id);
+        if (existing && existing.updatedAt >= updatedAt) continue;
+        byId.set(id, {
+          id,
+          title: cleanTitle || cleanPreview.slice(0, 80),
+          preview: cleanPreview,
+          detectedProduct: extractDetectedProductFromWorkspaceUris(workspaceUris),
+          status: normalizeDbRunState(row.status ?? ""),
+          updatedAt
+        });
+      }
+    } catch {
+    } finally {
+      try {
+        db?.close();
+      } catch {
+      }
+    }
+  }
+  for (const childId of allChildIds) {
+    byId.delete(childId);
+  }
+  const maxItems = Math.max(1, Math.min(options.limit ?? 30, 200));
+  const sorted = Array.from(byId.values()).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return {
+    available: true,
+    unlinked: sorted.slice(0, maxItems)
+  };
+}
+function buildAssignmentTriagePrompt(params) {
+  const isZh = params.locale === "zh";
+  const instructions = isZh ? [
+    "\u4F60\u662F\u4E00\u4E2A\u7814\u53D1\u770B\u677F\u5206\u8BCA\u52A9\u624B\u3002\u8BF7\u6839\u636E\u4E0B\u65B9\u5DF2\u6709\u7684\u6D3B\u8DC3 Feature \u5217\u8868\u548C\u672A\u5173\u8054\u7684\u672C\u5730 AI \u4F1A\u8BDD\u5217\u8868\uFF0C\u4E3A\u6BCF\u6761\u4F1A\u8BDD\u5EFA\u8BAE\u6700\u5408\u9002\u7684\u5F52\u5C5E\u65B9\u6848\u3002",
+    "\u8BF7\u4F7F\u7528\u7B80\u4F53\u4E2D\u6587\u64B0\u5199 suggestedFeatureTitle\u3001suggestedTaskTitle \u548C reason\uFF08\u4EE3\u7801\u3001\u4EA7\u54C1\u540D\u3001\u6587\u4EF6\u8DEF\u5F84\u4FDD\u6301\u539F\u6587\uFF09\u3002",
+    "\u89C4\u5219\uFF1A",
+    '1. attach_feature\uFF1A\u5982\u679C\u4F1A\u8BDD\u660E\u786E\u5C5E\u4E8E\u67D0\u4E2A\u5DF2\u6709 Feature\uFF0C\u8BBE\u7F6E action="attach_feature"\uFF0C\u586B\u5199\u8BE5 Feature \u7684\u51C6\u786E featureId\uFF0C\u5E76\u7ED9\u51FA\u7B80\u6D01\u7684 suggestedTaskTitle\uFF1BsuggestedFeatureTitle \u548C suggestedProject \u7559\u7A7A ""\u3002',
+    '2. new_feature\uFF1A\u5982\u679C\u4F1A\u8BDD\u662F\u6709\u4EF7\u503C\u7684\u7814\u53D1/\u529F\u80FD/\u4FEE\u590D\u5DE5\u4F5C\uFF0C\u4F46\u4E0D\u5C5E\u4E8E\u4EFB\u4F55\u5DF2\u6709 Feature\uFF0C\u8BBE\u7F6E action="new_feature"\uFF0C\u586B\u5199 suggestedFeatureTitle\u3001suggestedProject\uFF08\u4F18\u5148\u6CBF\u7528 detectedProduct\uFF09\u548C suggestedTaskTitle\uFF1BfeatureId \u7559\u7A7A ""\u3002\u82E5\u591A\u6761\u4F1A\u8BDD\u5C5E\u4E8E\u540C\u4E00\u4E2A\u65B0\u4E3B\u9898\uFF0C\u8BF7\u590D\u7528\u5B8C\u5168\u76F8\u540C\u7684 suggestedFeatureTitle \u548C suggestedProject \u4EE5\u4FBF\u5408\u5E76\u3002',
+    '3. skip\uFF1A\u5982\u679C\u662F\u6742\u8C08\u3001\u4E34\u65F6\u95EE\u7B54\u3001\u65E0\u5B9E\u8D28\u4EA7\u51FA\u7684\u6D4B\u8BD5/\u566A\u58F0\u4F1A\u8BDD\uFF0C\u8BBE\u7F6E action="skip"\uFF0CfeatureId/suggestedFeatureTitle/suggestedProject/suggestedTaskTitle \u5747\u7559\u7A7A ""\u3002',
+    "4. \u4E3A\u8F93\u5165\u5217\u8868\u4E2D\u7684\u6BCF\u4E00\u6761\u4F1A\u8BDD\u90FD\u8FD4\u56DE\u4E00\u6761\u5EFA\u8BAE\uFF0C\u4E14 conversationId \u5FC5\u987B\u4E0E\u8F93\u5165\u5B8C\u5168\u4E00\u81F4\u3002",
+    "5. \u4EC5\u8F93\u51FA\u7B26\u5408 JSON Schema \u7684 JSON \u5BF9\u8C61\u3002"
+  ].join("\n") : [
+    "You are an engineering board triage assistant. Given the active Features and unlinked local AI conversations below, suggest the best assignment for each conversation.",
+    "Write suggestedFeatureTitle, suggestedTaskTitle, and reason in concise English (keep code, product names, and identifiers verbatim).",
+    "Rules:",
+    '1. attach_feature: If a conversation clearly belongs to an existing Feature, set action="attach_feature", supply its exact featureId, and provide a concise suggestedTaskTitle; leave suggestedFeatureTitle and suggestedProject as "".',
+    '2. new_feature: If a conversation represents meaningful engineering/product work not covered by any existing Feature, set action="new_feature", supply suggestedFeatureTitle, suggestedProject (prefer detectedProduct when appropriate), and suggestedTaskTitle; leave featureId as "". Reuse the exact same suggestedFeatureTitle and suggestedProject for multiple conversations belonging to the same new topic so they group together.',
+    '3. skip: If a conversation is casual chat, one-off Q&A, or noise not worth tracking, set action="skip" and leave featureId, suggestedFeatureTitle, suggestedProject, and suggestedTaskTitle as "".',
+    "4. Return one suggestion per input conversation with the exact conversationId.",
+    "5. Output only a JSON object matching the JSON Schema."
+  ].join("\n");
+  const featuresBlock = params.features.length > 0 ? params.features.map((f) => {
+    const specSnippet = f.spec ? ` | spec: ${clipText(f.spec, 240).replace(/\n+/g, " ")}` : "";
+    return `- id: ${f.id} | project: ${f.project || "(none)"} | title: ${f.title}${specSnippet}`;
+  }).join("\n") : "(no active features yet)";
+  const conversationsBlock = params.conversations.map((conv) => {
+    const previewSnippet = conv.preview ? clipText(conv.preview, 320).replace(/\n+/g, " ") : "";
+    return [
+      `- conversationId: ${conv.id}`,
+      `  title: ${conv.title}`,
+      `  detectedProduct: ${conv.detectedProduct || "(none)"}`,
+      `  updatedAt: ${conv.updatedAt}`,
+      previewSnippet ? `  preview: ${previewSnippet}` : ""
+    ].filter(Boolean).join("\n");
+  }).join("\n");
+  return [
+    instructions,
+    "",
+    "## Active Features",
+    featuresBlock,
+    "",
+    "## Unlinked Conversations",
+    conversationsBlock
+  ].join("\n");
+}
+function coerceAssignmentSuggestions(raw, validConversationIds, validFeatureIds) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Structured triage output is not a JSON object");
+  }
+  const obj = raw;
+  if (!Array.isArray(obj.suggestions)) {
+    throw new Error("Structured triage output missing suggestions array");
+  }
+  const results = [];
+  const seenConvIds = /* @__PURE__ */ new Set();
+  for (const item of obj.suggestions) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const rec = item;
+    const conversationId = typeof rec.conversationId === "string" ? rec.conversationId.trim() : "";
+    if (!conversationId || !validConversationIds.has(conversationId) || seenConvIds.has(conversationId)) {
+      continue;
+    }
+    const rawAction = typeof rec.action === "string" ? rec.action.trim() : "";
+    let action = rawAction === "attach_feature" || rawAction === "new_feature" || rawAction === "skip" ? rawAction : "skip";
+    const rawFeatureId = typeof rec.featureId === "string" ? rec.featureId.trim() : "";
+    const rawFeatureTitle = typeof rec.suggestedFeatureTitle === "string" ? rec.suggestedFeatureTitle.trim() : "";
+    const rawProject = typeof rec.suggestedProject === "string" ? rec.suggestedProject.trim() : "";
+    const suggestedTaskTitle = typeof rec.suggestedTaskTitle === "string" ? rec.suggestedTaskTitle.trim() : "";
+    const reason = typeof rec.reason === "string" ? rec.reason.trim() : "";
+    if (action === "attach_feature" && !validFeatureIds.has(rawFeatureId)) {
+      action = rawFeatureTitle ? "new_feature" : "skip";
+    }
+    seenConvIds.add(conversationId);
+    const suggestion = {
+      conversationId,
+      action,
+      ...action === "attach_feature" && rawFeatureId ? { featureId: rawFeatureId } : {},
+      ...action === "new_feature" && rawFeatureTitle ? { suggestedFeatureTitle: rawFeatureTitle } : {},
+      ...action === "new_feature" && rawProject ? { suggestedProject: rawProject } : {},
+      suggestedTaskTitle: action === "skip" ? "" : suggestedTaskTitle,
+      reason
+    };
+    results.push(suggestion);
+  }
+  return results;
+}
+async function suggestConversationAssignmentsWithAgy(options) {
+  const locale = options.locale === "en" ? "en" : "zh";
+  const batch = options.conversations.slice(0, MAX_TRIAGE_CONVERSATIONS);
+  if (batch.length === 0) {
+    return { available: true, suggestions: [] };
+  }
+  const snapshot = await options.store.getBoardSnapshot();
+  const activeFeatures = snapshot.features.filter((f) => f.deletedAt === null && !f.archived).map((f) => ({
+    id: f.id,
+    title: f.title,
+    project: f.project,
+    spec: f.spec
+  }));
+  const validConversationIds = new Set(batch.map((c) => c.id));
+  const validFeatureIds = new Set(activeFeatures.map((f) => f.id));
+  const prompt = buildAssignmentTriagePrompt({
+    locale,
+    features: activeFeatures,
+    conversations: batch
+  });
+  try {
+    const rawResult = await invokeHeadlessAgyStructured(prompt, CONVERSATION_ASSIGNMENT_SCHEMA);
+    const suggestions = coerceAssignmentSuggestions(
+      rawResult,
+      validConversationIds,
+      validFeatureIds
+    );
+    return {
+      available: true,
+      suggestions
+    };
+  } catch (err) {
+    const errCode = err?.code;
+    const message = err instanceof Error ? err.message : String(err);
+    const reason = errCode === "ENOENT" ? locale === "zh" ? "\u672A\u627E\u5230\u672C\u5730 agy CLI \u53EF\u6267\u884C\u6587\u4EF6\uFF0C\u65E0\u6CD5\u6267\u884C\u540E\u53F0 AI \u5F52\u7C7B\u5EFA\u8BAE\u3002" : "Local agy CLI binary not found (ENOENT); background AI triage unavailable." : message;
+    return {
+      available: false,
+      suggestions: [],
+      reason
+    };
+  }
+}
+async function applyConversationAssignments(options) {
+  const initialSnapshot = await options.store.getBoardSnapshot();
+  const tasksByFeatureAndTitle = /* @__PURE__ */ new Map();
+  const registerTaskLookup = (task) => {
+    const titleKey = task.title.trim().toLowerCase();
+    if (!titleKey) return;
+    let mapForFeature = tasksByFeatureAndTitle.get(task.featureId);
+    if (!mapForFeature) {
+      mapForFeature = /* @__PURE__ */ new Map();
+      tasksByFeatureAndTitle.set(task.featureId, mapForFeature);
+    }
+    if (!mapForFeature.has(titleKey)) {
+      mapForFeature.set(titleKey, task);
+    }
+  };
+  for (const task of initialSnapshot.tasks) {
+    if (task.deletedAt === null) {
+      registerTaskLookup(task);
+    }
+  }
+  const createdFeaturesByBatchKey = /* @__PURE__ */ new Map();
+  const skippedIds = [];
+  let createdFeatures = 0;
+  let createdTasks = 0;
+  let linkedRuns = 0;
+  for (const assignment of options.assignments) {
+    const conversationId = (assignment.conversationId ?? "").trim();
+    if (!conversationId) continue;
+    const conversationTitle = (assignment.conversationTitle ?? "").trim() || conversationId;
+    if (assignment.action === "skip") {
+      skippedIds.push(conversationId);
+      continue;
+    }
+    if (assignment.action === "new_feature") {
+      const featureTitle = (assignment.featureTitle ?? "").trim() || conversationTitle;
+      const project = (assignment.project ?? "").trim();
+      const batchKey = `${project.toLowerCase()}::${featureTitle.toLowerCase()}`;
+      let targetFeature = createdFeaturesByBatchKey.get(batchKey);
+      if (!targetFeature) {
+        targetFeature = await options.store.createFeatureRecord({
+          title: featureTitle,
+          project
+        });
+        createdFeaturesByBatchKey.set(batchKey, targetFeature);
+        createdFeatures += 1;
+      }
+      const taskTitle = (assignment.taskTitle ?? "").trim() || conversationTitle;
+      const { task } = await options.store.createTaskRecord({
+        featureId: targetFeature.id,
+        title: taskTitle,
+        status: assignment.taskStatus
+      });
+      registerTaskLookup(task);
+      createdTasks += 1;
+      await options.store.linkConversationRun({
+        taskId: task.id,
+        conversationId,
+        conversationTitle,
+        status: "completed"
+      });
+      linkedRuns += 1;
+      continue;
+    }
+    if (assignment.action === "attach_feature") {
+      const featureId = (assignment.featureId ?? "").trim();
+      if (!featureId) {
+        throw new Error(`Missing featureId for attach_feature assignment (${conversationId})`);
+      }
+      const taskTitle = (assignment.taskTitle ?? "").trim() || conversationTitle;
+      const existingTask = tasksByFeatureAndTitle.get(featureId)?.get(taskTitle.toLowerCase());
+      let targetTaskId;
+      if (existingTask) {
+        targetTaskId = existingTask.id;
+      } else {
+        const { task } = await options.store.createTaskRecord({
+          featureId,
+          title: taskTitle,
+          status: assignment.taskStatus
+        });
+        registerTaskLookup(task);
+        createdTasks += 1;
+        targetTaskId = task.id;
+      }
+      await options.store.linkConversationRun({
+        taskId: targetTaskId,
+        conversationId,
+        conversationTitle,
+        status: "completed"
+      });
+      linkedRuns += 1;
+    }
+  }
+  let dismissed = 0;
+  if (skippedIds.length > 0 && options.dataDir) {
+    dismissLocalConversations(options.dataDir, skippedIds);
+    dismissed = new Set(skippedIds).size;
+  }
+  const snapshot = await options.store.getBoardSnapshot();
+  return {
+    createdFeatures,
+    createdTasks,
+    linkedRuns,
+    dismissed,
+    snapshot
+  };
+}
+
+// src/server/store.ts
+import fs4 from "node:fs";
+import path4 from "node:path";
+import crypto2 from "node:crypto";
 
 // src/server/types.ts
 var TASK_STATUSES = [
@@ -22209,11 +23355,298 @@ var ASSIGNEE_KINDS = ["agy", "codex", "claude", "human"];
 var RUN_STATUSES = ["queued", "running", "completed", "failed"];
 var STORAGE_SCOPES = ["local", "remote"];
 
+// src/server/storylineQuery.ts
+var DEFAULT_SEARCH_LIMIT = 15;
+var MAX_SEARCH_LIMIT = 50;
+var MAX_SNIPPET_LENGTH = 160;
+var MAX_FOCUS_INDEX_TEXT_LENGTH = 200;
+function normalizeSearchLimit(rawLimit) {
+  if (typeof rawLimit !== "number" || !Number.isFinite(rawLimit)) {
+    return DEFAULT_SEARCH_LIMIT;
+  }
+  return Math.max(1, Math.min(MAX_SEARCH_LIMIT, Math.trunc(rawLimit)));
+}
+function collapseWhitespace(text) {
+  return text.replace(/\s+/g, " ").trim();
+}
+function truncateCompactText(text, maxLength) {
+  const clean = collapseWhitespace(text);
+  if (clean.length <= maxLength) return clean;
+  return `${clean.slice(0, Math.max(0, maxLength - 3)).trimEnd()}...`;
+}
+function extractMatchingSnippet(candidates, tokens) {
+  const normalizedCandidates = candidates.map((item) => collapseWhitespace(item)).filter((item) => item.length > 0);
+  for (const candidate of normalizedCandidates) {
+    const lower = candidate.toLowerCase();
+    let firstMatchIndex = -1;
+    for (const token of tokens) {
+      const idx = lower.indexOf(token);
+      if (idx !== -1 && (firstMatchIndex === -1 || idx < firstMatchIndex)) {
+        firstMatchIndex = idx;
+      }
+    }
+    if (firstMatchIndex !== -1) {
+      if (candidate.length <= MAX_SNIPPET_LENGTH) {
+        return candidate;
+      }
+      const leadPadding = 40;
+      const start = Math.max(0, firstMatchIndex - leadPadding);
+      const end = Math.min(candidate.length, start + MAX_SNIPPET_LENGTH - (start > 0 ? 3 : 0));
+      const prefix = start > 0 ? "..." : "";
+      const suffix = end < candidate.length ? "..." : "";
+      const sliceLimit = MAX_SNIPPET_LENGTH - prefix.length - suffix.length;
+      const body = candidate.slice(start, start + Math.max(0, sliceLimit)).trim();
+      return `${prefix}${body}${suffix}`;
+    }
+  }
+  return normalizedCandidates.length > 0 ? truncateCompactText(normalizedCandidates[0], MAX_SNIPPET_LENGTH) : "";
+}
+function countMatchedTokens(haystackLower, tokens) {
+  if (!haystackLower) return 0;
+  let matched = 0;
+  for (const token of tokens) {
+    if (haystackLower.includes(token)) {
+      matched += 1;
+    }
+  }
+  return matched;
+}
+function formatFeatureContextPack(input) {
+  const { feature, tasks: allTasks, runs, focusTaskId } = input;
+  const maxDoneTasks = input.maxDoneTasks ?? 5;
+  const mode = input.mode ?? "full";
+  const activeTasks = allTasks.filter((t) => t.status !== "done").sort((a, b) => a.order - b.order || b.updatedAt.localeCompare(a.updatedAt));
+  const allDoneTasks = allTasks.filter((t) => t.status === "done").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  let includedDoneTasks = allDoneTasks;
+  let omittedDoneCount = 0;
+  if (maxDoneTasks > 0 && allDoneTasks.length > maxDoneTasks) {
+    includedDoneTasks = allDoneTasks.slice(0, maxDoneTasks);
+    if (focusTaskId) {
+      const focusDone = allDoneTasks.find((t) => t.id === focusTaskId);
+      if (focusDone && !includedDoneTasks.some((t) => t.id === focusDone.id)) {
+        includedDoneTasks.push(focusDone);
+      }
+    }
+    omittedDoneCount = allDoneTasks.length - includedDoneTasks.length;
+  }
+  const tasksToRender = [...activeTasks, ...includedDoneTasks];
+  const runsByTask = /* @__PURE__ */ new Map();
+  for (const run of runs) {
+    if (run.deletedAt !== null || run.featureId !== feature.id) continue;
+    const list = runsByTask.get(run.taskId) ?? [];
+    list.push(run);
+    runsByTask.set(run.taskId, list);
+  }
+  const focusTask = focusTaskId ? allTasks.find((item) => item.id === focusTaskId) ?? null : null;
+  const lines = [
+    `# Storyline Context Pack: ${feature.title}`,
+    `- Feature ID: \`${feature.id}\`${feature.project ? ` | Project: \`${feature.project}\`` : ""}`,
+    ...focusTask ? [
+      `- \u5F53\u524D\u805A\u7126\u4EFB\u52A1: **${focusTask.title}** (Task ID: \`${focusTask.id}\`, \u72B6\u6001: \`${focusTask.status}\`)`
+    ] : [],
+    "",
+    "## \u5F53\u524D\u89C4\u683C\u8BF4\u660E (Spec)",
+    feature.spec || "\uFF08\u6682\u65E0\u8BF4\u660E\uFF09",
+    "",
+    "## \u5173\u952E\u8BBE\u8BA1\u51B3\u7B56\u4E0E\u7EA6\u675F (Decisions)",
+    ...feature.decisions.length > 0 ? feature.decisions.map((decision) => `- ${decision}`) : ["- \uFF08\u6682\u65E0\u8BB0\u5F55\uFF09"],
+    "",
+    "## \u6838\u5FC3\u6587\u4EF6\u6E05\u5355 (Key Files)",
+    ...feature.keyFiles.length > 0 ? feature.keyFiles.map((file) => `- \`${file}\``) : ["- \uFF08\u6682\u65E0\u8BB0\u5F55\uFF09"],
+    ""
+  ];
+  if (mode === "index") {
+    lines.push("## \u5386\u53F2\u8FED\u4EE3\u7D22\u5F15 (Iterations Index)");
+    if (tasksToRender.length === 0) {
+      lines.push("- \uFF08\u6682\u65E0\u8FED\u4EE3\u4EFB\u52A1\uFF09");
+    } else {
+      for (const task of tasksToRender) {
+        const releasePart = task.release ? ` | ${task.release}` : "";
+        const commitPart = task.commitHash ? ` | commit:${task.commitHash}` : "";
+        const hasSummary = task.summary.trim().length > 0;
+        const summaryPart = hasSummary ? " | \u6709\u6458\u8981" : "";
+        const focusBadge = task.id === focusTaskId ? " **[\u5F53\u524D\u8FED\u4EE3]**" : "";
+        lines.push(
+          `- [${task.status}] **${task.title}** (\`${task.id}\`${releasePart}${commitPart}${summaryPart})${focusBadge}`
+        );
+        if (task.id === focusTaskId) {
+          if (task.description) {
+            lines.push(`  - \u76EE\u6807: ${truncateCompactText(task.description, MAX_FOCUS_INDEX_TEXT_LENGTH)}`);
+          }
+          if (task.summary) {
+            lines.push(
+              `  - \u8FED\u4EE3\u6458\u8981: ${truncateCompactText(task.summary, MAX_FOCUS_INDEX_TEXT_LENGTH)}`
+            );
+          }
+        }
+      }
+      if (omittedDoneCount > 0) {
+        lines.push("");
+        lines.push(
+          `> \u6CE8\uFF1A\u4E3A\u63A7\u5236\u4E0A\u4E0B\u6587\u4F53\u79EF\uFF0C\u5DF2\u7701\u7565 ${omittedDoneCount} \u6761\u66F4\u65E9\u7684\u5DF2\u5B8C\u6210\u8FED\u4EE3\uFF08\u4F20 \`maxDoneTasks=0\` \u53EF\u67E5\u770B\u5168\u90E8\u7D22\u5F15\uFF09\u3002`
+        );
+      }
+    }
+    lines.push("");
+    lines.push(
+      "> \u5982\u9700\u67E5\u770B\u67D0\u6761\u5386\u53F2\u8FED\u4EE3\u7684\u8BE6\u7EC6\u4EA7\u51FA\u6458\u8981\u4E0E\u5173\u8054\u4F1A\u8BDD\uFF0C\u8BF7\u8C03\u7528 get_task_detail({ taskId }) \u6309\u9700\u62C9\u53D6\u3002"
+    );
+    lines.push("");
+  } else {
+    lines.push("## \u5386\u53F2\u8FED\u4EE3\u4E0E\u4EFB\u52A1\u8BB0\u5F55 (Iterations)");
+    if (tasksToRender.length === 0) {
+      lines.push("- \uFF08\u6682\u65E0\u8FED\u4EE3\u4EFB\u52A1\uFF09");
+    } else {
+      for (const task of tasksToRender) {
+        const linkedRuns = runsByTask.get(task.id) ?? [];
+        const convList = linkedRuns.map(
+          (run) => run.conversationTitle ? `${run.conversationTitle} (\`${run.conversationId}\`, ${run.status})` : `\`${run.conversationId}\`(${run.status})`
+        ).join(", ");
+        const ownerInfo = task.owner ? ` | Owner: \`${task.owner}\`` : "";
+        const releaseInfo = task.release ? ` | Release: \`${task.release}\`` : "";
+        const commitInfo = task.commitHash ? ` | commit: \`${task.commitHash}\`` : "";
+        const focusBadge = task.id === focusTaskId ? " **[\u5F53\u524D\u8FED\u4EE3]**" : "";
+        lines.push(`### [${task.status}] ${task.title}${focusBadge}`);
+        lines.push(
+          `- Task ID: \`${task.id}\` | Assignee: \`${task.assignee}\`${ownerInfo}${releaseInfo}${commitInfo}`
+        );
+        if (task.description) lines.push(`- \u76EE\u6807: ${task.description}`);
+        if (task.summary) lines.push(`- \u8FED\u4EE3\u6458\u8981: ${task.summary}`);
+        if (convList) lines.push(`- \u5173\u8054\u4F1A\u8BDD: ${convList}`);
+        lines.push("");
+      }
+      if (omittedDoneCount > 0) {
+        lines.push(
+          `> \u6CE8\uFF1A\u4E3A\u63A7\u5236\u4E0A\u4E0B\u6587\u4F53\u79EF\uFF0C\u5DF2\u7701\u7565 ${omittedDoneCount} \u6761\u66F4\u65E9\u7684\u5DF2\u5B8C\u6210\u8FED\u4EE3\uFF08\u53EF\u5728 Storyline \u9762\u677F\u9009\u62E9\u300C\u5168\u90E8\u5386\u53F2\u300D\u67E5\u770B\u5B8C\u6574\u5185\u5BB9\uFF09\u3002`
+        );
+        lines.push("");
+      }
+    }
+  }
+  lines.push("---");
+  lines.push(
+    "\u5B8C\u6210\u672C\u6B21\u8FED\u4EE3\u540E\uFF0C\u8BF7\u8C03\u7528 MCP \u5DE5\u5177 `record_iteration_summary` \u5199\u56DE\u6539\u52A8\u6458\u8981\u3001\u5173\u952E\u51B3\u7B56\u4E0E commitHash\uFF0C\u4FBF\u4E8E\u540E\u7EED\u8FED\u4EE3\u65E0\u7F1D\u8854\u63A5\u3002"
+  );
+  return lines.join("\n");
+}
+function searchBoardSnapshot(snapshot, filter) {
+  const normalizedQuery = filter.query.trim().toLowerCase();
+  const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) {
+    return [];
+  }
+  const projectFilter = filter.project?.trim() || "";
+  const releaseFilter = filter.release?.trim() || "";
+  const limit = normalizeSearchLimit(filter.limit);
+  const activeFeatures = snapshot.features.filter((feature) => {
+    if (feature.deletedAt !== null) return false;
+    if (projectFilter && feature.project !== projectFilter) return false;
+    return true;
+  });
+  const featureById = /* @__PURE__ */ new Map();
+  for (const feature of activeFeatures) {
+    featureById.set(feature.id, feature);
+  }
+  const hits = [];
+  if (!releaseFilter) {
+    for (const feature of activeFeatures) {
+      const titleLower = feature.title.toLowerCase();
+      const specLower = feature.spec.toLowerCase();
+      const decisionsText = feature.decisions.join(" | ");
+      const decisionsLower = decisionsText.toLowerCase();
+      const keyFilesText = feature.keyFiles.join(", ");
+      const keyFilesLower = keyFilesText.toLowerCase();
+      const projectLower = feature.project.toLowerCase();
+      const combined = `${titleLower}
+${decisionsLower}
+${projectLower}
+${keyFilesLower}
+${specLower}`;
+      if (!tokens.every((token) => combined.includes(token))) {
+        continue;
+      }
+      let score = 0;
+      score += countMatchedTokens(titleLower, tokens) * 10;
+      score += countMatchedTokens(decisionsLower, tokens) * 8;
+      score += countMatchedTokens(projectLower, tokens) * 6;
+      score += countMatchedTokens(keyFilesLower, tokens) * 5;
+      score += countMatchedTokens(specLower, tokens) * 3;
+      if (titleLower.includes(normalizedQuery)) score += 5;
+      if (decisionsLower.includes(normalizedQuery)) score += 4;
+      const snippet = extractMatchingSnippet(
+        [...feature.decisions, feature.spec, keyFilesText, feature.title],
+        tokens
+      );
+      hits.push({
+        entityType: "feature",
+        ...feature.scope ? { scope: feature.scope } : {},
+        featureId: feature.id,
+        featureTitle: feature.title,
+        project: feature.project,
+        snippet,
+        score,
+        updatedAt: feature.updatedAt
+      });
+    }
+  }
+  for (const task of snapshot.tasks) {
+    if (task.deletedAt !== null) continue;
+    const parentFeature = featureById.get(task.featureId);
+    if (!parentFeature) continue;
+    if (releaseFilter && task.release !== releaseFilter) continue;
+    const titleLower = task.title.toLowerCase();
+    const descriptionLower = task.description.toLowerCase();
+    const summaryLower = task.summary.toLowerCase();
+    const commitLower = task.commitHash.toLowerCase();
+    const releaseLower = task.release.toLowerCase();
+    const ownerLower = task.owner.toLowerCase();
+    const combined = `${titleLower}
+${commitLower}
+${releaseLower}
+${ownerLower}
+${summaryLower}
+${descriptionLower}`;
+    if (!tokens.every((token) => combined.includes(token))) {
+      continue;
+    }
+    let score = 0;
+    score += countMatchedTokens(titleLower, tokens) * 10;
+    score += countMatchedTokens(commitLower, tokens) * 8;
+    score += countMatchedTokens(releaseLower, tokens) * 6;
+    score += countMatchedTokens(ownerLower, tokens) * 5;
+    score += countMatchedTokens(summaryLower, tokens) * 4;
+    score += countMatchedTokens(descriptionLower, tokens) * 3;
+    if (titleLower.includes(normalizedQuery)) score += 5;
+    if (summaryLower.includes(normalizedQuery)) score += 3;
+    const snippet = extractMatchingSnippet(
+      [task.summary, task.description, task.title],
+      tokens
+    );
+    hits.push({
+      entityType: "task",
+      ...task.scope ? { scope: task.scope } : {},
+      featureId: parentFeature.id,
+      featureTitle: parentFeature.title,
+      project: parentFeature.project,
+      taskId: task.id,
+      taskTitle: task.title,
+      ...task.release ? { release: task.release } : {},
+      status: task.status,
+      ...task.commitHash ? { commitHash: task.commitHash } : {},
+      snippet,
+      score,
+      updatedAt: task.updatedAt
+    });
+  }
+  hits.sort((a, b) => b.score - a.score || b.updatedAt.localeCompare(a.updatedAt));
+  return hits.slice(0, limit);
+}
+
 // src/server/store.ts
 var ORDER_STEP = 1024;
 var MIN_ORDER_GAP = 1e-4;
 function createEntityId(prefix) {
-  return `${prefix}_${crypto.randomBytes(8).toString("hex")}`;
+  return `${prefix}_${crypto2.randomBytes(8).toString("hex")}`;
 }
 function normalizeRecordVersion(raw) {
   return typeof raw === "number" && Number.isInteger(raw) && raw >= 1 ? raw : 1;
@@ -22389,8 +23822,8 @@ var LocalJsonBoardStore = class {
   actor;
   snapshot;
   constructor(dataDir2, actor = resolveLocalActorContext()) {
-    fs2.mkdirSync(dataDir2, { recursive: true });
-    this.storeFilePath = path2.join(dataDir2, "board-store.json");
+    fs4.mkdirSync(dataDir2, { recursive: true });
+    this.storeFilePath = path4.join(dataDir2, "board-store.json");
     this.actor = { ...actor };
     this.snapshot = this.loadBoardStore();
   }
@@ -22398,22 +23831,22 @@ var LocalJsonBoardStore = class {
     return { ...this.actor };
   }
   loadBoardStore() {
-    if (!fs2.existsSync(this.storeFilePath)) {
+    if (!fs4.existsSync(this.storeFilePath)) {
       const seeded = createSeedSnapshot();
       this.writeBoardStore(seeded);
       return seeded;
     }
-    const raw = fs2.readFileSync(this.storeFilePath, "utf8");
+    const raw = fs4.readFileSync(this.storeFilePath, "utf8");
     const parsed = JSON.parse(raw);
     return normalizeSnapshotData(parsed);
   }
   writeBoardStore(data) {
     const serialized = JSON.stringify(data, null, 2);
     const tempPath = `${this.storeFilePath}.tmp`;
-    fs2.writeFileSync(tempPath, serialized, "utf8");
+    fs4.writeFileSync(tempPath, serialized, "utf8");
     for (let attempt = 0; attempt < 5; attempt += 1) {
       try {
-        fs2.renameSync(tempPath, this.storeFilePath);
+        fs4.renameSync(tempPath, this.storeFilePath);
         return;
       } catch (err) {
         const code = err.code;
@@ -22422,8 +23855,8 @@ var LocalJsonBoardStore = class {
         }
       }
     }
-    fs2.writeFileSync(this.storeFilePath, serialized, "utf8");
-    fs2.rmSync(tempPath, { force: true });
+    fs4.writeFileSync(this.storeFilePath, serialized, "utf8");
+    fs4.rmSync(tempPath, { force: true });
   }
   computeTopColumnOrder(featureId, status) {
     const existingCol = this.snapshot.tasks.filter(
@@ -22896,7 +24329,7 @@ var LocalJsonBoardStore = class {
       snapshot: await this.getBoardSnapshot()
     };
   }
-  async buildFeatureContextPack(featureId, focusTaskId, maxDoneTasks = 5) {
+  async buildFeatureContextPack(featureId, focusTaskId, maxDoneTasks = 5, mode = "full") {
     this.snapshot = this.loadBoardStore();
     const feature = this.snapshot.features.find(
       (item) => item.id === featureId && isActiveRecord(item)
@@ -22907,86 +24340,46 @@ var LocalJsonBoardStore = class {
     const allTasks = this.snapshot.tasks.filter(
       (item) => item.featureId === featureId && isActiveRecord(item)
     );
-    const activeTasks = allTasks.filter((t) => t.status !== "done").sort((a, b) => a.order - b.order || b.updatedAt.localeCompare(a.updatedAt));
-    const allDoneTasks = allTasks.filter((t) => t.status === "done").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    let includedDoneTasks = allDoneTasks;
-    let omittedDoneCount = 0;
-    if (maxDoneTasks > 0 && allDoneTasks.length > maxDoneTasks) {
-      includedDoneTasks = allDoneTasks.slice(0, maxDoneTasks);
-      if (focusTaskId) {
-        const focusDone = allDoneTasks.find((t) => t.id === focusTaskId);
-        if (focusDone && !includedDoneTasks.some((t) => t.id === focusDone.id)) {
-          includedDoneTasks.push(focusDone);
-        }
-      }
-      omittedDoneCount = allDoneTasks.length - includedDoneTasks.length;
-    }
-    const tasksToRender = [...activeTasks, ...includedDoneTasks];
-    const runsByTask = /* @__PURE__ */ new Map();
-    for (const run of this.snapshot.runs) {
-      if (!isActiveRecord(run) || run.featureId !== featureId) continue;
-      const list = runsByTask.get(run.taskId) ?? [];
-      list.push(run);
-      runsByTask.set(run.taskId, list);
-    }
-    const focusTask = focusTaskId ? allTasks.find((item) => item.id === focusTaskId) ?? null : null;
-    const lines = [
-      `# Storyline Context Pack: ${feature.title}`,
-      `- Feature ID: \`${feature.id}\`${feature.project ? ` | Project: \`${feature.project}\`` : ""}`,
-      ...focusTask ? [
-        `- \u5F53\u524D\u805A\u7126\u4EFB\u52A1: **${focusTask.title}** (Task ID: \`${focusTask.id}\`, \u72B6\u6001: \`${focusTask.status}\`)`
-      ] : [],
-      "",
-      "## \u5F53\u524D\u89C4\u683C\u8BF4\u660E (Spec)",
-      feature.spec || "\uFF08\u6682\u65E0\u8BF4\u660E\uFF09",
-      "",
-      "## \u5173\u952E\u8BBE\u8BA1\u51B3\u7B56\u4E0E\u7EA6\u675F (Decisions)",
-      ...feature.decisions.length > 0 ? feature.decisions.map((decision) => `- ${decision}`) : ["- \uFF08\u6682\u65E0\u8BB0\u5F55\uFF09"],
-      "",
-      "## \u6838\u5FC3\u6587\u4EF6\u6E05\u5355 (Key Files)",
-      ...feature.keyFiles.length > 0 ? feature.keyFiles.map((file) => `- \`${file}\``) : ["- \uFF08\u6682\u65E0\u8BB0\u5F55\uFF09"],
-      "",
-      "## \u5386\u53F2\u8FED\u4EE3\u4E0E\u4EFB\u52A1\u8BB0\u5F55 (Iterations)"
-    ];
-    if (tasksToRender.length === 0) {
-      lines.push("- \uFF08\u6682\u65E0\u8FED\u4EE3\u4EFB\u52A1\uFF09");
-    } else {
-      for (const task of tasksToRender) {
-        const linkedRuns = runsByTask.get(task.id) ?? [];
-        const convList = linkedRuns.map(
-          (run) => run.conversationTitle ? `${run.conversationTitle} (\`${run.conversationId}\`, ${run.status})` : `\`${run.conversationId}\`(${run.status})`
-        ).join(", ");
-        const ownerInfo = task.owner ? ` | Owner: \`${task.owner}\`` : "";
-        const releaseInfo = task.release ? ` | Release: \`${task.release}\`` : "";
-        const commitInfo = task.commitHash ? ` | commit: \`${task.commitHash}\`` : "";
-        const focusBadge = task.id === focusTaskId ? " **[\u5F53\u524D\u8FED\u4EE3]**" : "";
-        lines.push(`### [${task.status}] ${task.title}${focusBadge}`);
-        lines.push(
-          `- Task ID: \`${task.id}\` | Assignee: \`${task.assignee}\`${ownerInfo}${releaseInfo}${commitInfo}`
-        );
-        if (task.description) lines.push(`- \u76EE\u6807: ${task.description}`);
-        if (task.summary) lines.push(`- \u8FED\u4EE3\u6458\u8981: ${task.summary}`);
-        if (convList) lines.push(`- \u5173\u8054\u4F1A\u8BDD: ${convList}`);
-        lines.push("");
-      }
-      if (omittedDoneCount > 0) {
-        lines.push(
-          `> \u6CE8\uFF1A\u4E3A\u63A7\u5236\u4E0A\u4E0B\u6587\u4F53\u79EF\uFF0C\u5DF2\u7701\u7565 ${omittedDoneCount} \u6761\u66F4\u65E9\u7684\u5DF2\u5B8C\u6210\u8FED\u4EE3\uFF08\u53EF\u5728 Storyline \u9762\u677F\u9009\u62E9\u300C\u5168\u90E8\u5386\u53F2\u300D\u67E5\u770B\u5B8C\u6574\u5185\u5BB9\uFF09\u3002`
-        );
-        lines.push("");
-      }
-    }
-    lines.push("---");
-    lines.push(
-      "\u5B8C\u6210\u672C\u6B21\u8FED\u4EE3\u540E\uFF0C\u8BF7\u8C03\u7528 MCP \u5DE5\u5177 `record_iteration_summary` \u5199\u56DE\u6539\u52A8\u6458\u8981\u3001\u5173\u952E\u51B3\u7B56\u4E0E commitHash\uFF0C\u4FBF\u4E8E\u540E\u7EED\u8FED\u4EE3\u65E0\u7F1D\u8854\u63A5\u3002"
+    const activeRuns = this.snapshot.runs.filter(
+      (item) => item.featureId === featureId && isActiveRecord(item)
     );
-    return lines.join("\n");
+    return formatFeatureContextPack({
+      feature,
+      tasks: allTasks,
+      runs: activeRuns,
+      focusTaskId,
+      maxDoneTasks,
+      mode
+    });
+  }
+  async getTaskDetail(taskId) {
+    this.snapshot = this.loadBoardStore();
+    const task = this.snapshot.tasks.find(
+      (item) => item.id === taskId && isActiveRecord(item)
+    );
+    if (!task) {
+      throw new Error(`Task not found: ${taskId}`);
+    }
+    const feature = this.snapshot.features.find(
+      (item) => item.id === task.featureId && isActiveRecord(item)
+    );
+    if (!feature) {
+      throw new Error(`Feature not found: ${task.featureId}`);
+    }
+    const runs = this.snapshot.runs.filter(
+      (item) => item.taskId === task.id && isActiveRecord(item)
+    );
+    return structuredClone({ task, feature, runs });
+  }
+  async searchStoryline(filter) {
+    this.snapshot = this.loadBoardStore();
+    return searchBoardSnapshot(this.snapshot, filter);
   }
 };
 
 // src/server/syncConfig.ts
-import fs3 from "node:fs";
-import path3 from "node:path";
+import fs5 from "node:fs";
+import path5 from "node:path";
 var SYNC_CONFIG_FILENAME = "sync-config.json";
 function normalizeSyncServerUrl(rawUrl) {
   if (typeof rawUrl !== "string") return "";
@@ -23021,10 +24414,10 @@ function buildDefaultSyncConfigFromEnv() {
 }
 function writeSyncConfigFileAtomically(filePath, serialized) {
   const tempPath = `${filePath}.tmp`;
-  fs3.writeFileSync(tempPath, serialized, "utf8");
+  fs5.writeFileSync(tempPath, serialized, "utf8");
   for (let attempt = 0; attempt < 5; attempt += 1) {
     try {
-      fs3.renameSync(tempPath, filePath);
+      fs5.renameSync(tempPath, filePath);
       return;
     } catch (err) {
       const code = err.code;
@@ -23033,19 +24426,19 @@ function writeSyncConfigFileAtomically(filePath, serialized) {
       }
     }
   }
-  fs3.writeFileSync(filePath, serialized, "utf8");
-  fs3.rmSync(tempPath, { force: true });
+  fs5.writeFileSync(filePath, serialized, "utf8");
+  fs5.rmSync(tempPath, { force: true });
 }
 function getSyncConfigFilePath(dataDir2) {
-  return path3.join(dataDir2, SYNC_CONFIG_FILENAME);
+  return path5.join(dataDir2, SYNC_CONFIG_FILENAME);
 }
 function loadSyncConfig(dataDir2) {
   const configPath = getSyncConfigFilePath(dataDir2);
-  if (!fs3.existsSync(configPath)) {
+  if (!fs5.existsSync(configPath)) {
     return buildDefaultSyncConfigFromEnv();
   }
   try {
-    const raw = fs3.readFileSync(configPath, "utf8");
+    const raw = fs5.readFileSync(configPath, "utf8");
     const parsed = JSON.parse(raw);
     return normalizeSyncServerConfig(parsed ?? {});
   } catch {
@@ -23053,7 +24446,7 @@ function loadSyncConfig(dataDir2) {
   }
 }
 function saveSyncConfig(dataDir2, config2) {
-  fs3.mkdirSync(dataDir2, { recursive: true });
+  fs5.mkdirSync(dataDir2, { recursive: true });
   const normalized = normalizeSyncServerConfig(config2);
   const configPath = getSyncConfigFilePath(dataDir2);
   writeSyncConfigFileAtomically(configPath, JSON.stringify(normalized, null, 2));
@@ -23360,91 +24753,42 @@ var RemoteHttpBoardStore = class {
       })
     };
   }
-  async buildFeatureContextPack(featureId, focusTaskId, maxDoneTasks = 5) {
-    const snapshot = await this.getBoardSnapshot({ featureId });
-    const feature = snapshot.features.find(
-      (item) => item.id === featureId && item.deletedAt === null
+  async buildFeatureContextPack(featureId, focusTaskId, maxDoneTasks = 5, mode = "full") {
+    const params = new URLSearchParams();
+    if (focusTaskId?.trim()) params.set("focusTaskId", focusTaskId.trim());
+    params.set("maxDoneTasks", String(maxDoneTasks));
+    params.set("mode", mode);
+    const { markdown } = await this.requestJson(
+      "GET",
+      `/api/v1/features/${encodeURIComponent(featureId)}/context-pack?${params.toString()}`
     );
-    if (!feature) {
-      throw new Error(`Feature not found: ${featureId}`);
-    }
-    const allTasks = snapshot.tasks.filter(
-      (item) => item.featureId === featureId && item.deletedAt === null
+    return markdown;
+  }
+  async getTaskDetail(taskId) {
+    const result = await this.requestJson(
+      "GET",
+      `/api/v1/tasks/${encodeURIComponent(taskId)}`
     );
-    const activeTasks = allTasks.filter((t) => t.status !== "done").sort((a, b) => a.order - b.order || b.updatedAt.localeCompare(a.updatedAt));
-    const allDoneTasks = allTasks.filter((t) => t.status === "done").sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    let includedDoneTasks = allDoneTasks;
-    let omittedDoneCount = 0;
-    if (maxDoneTasks > 0 && allDoneTasks.length > maxDoneTasks) {
-      includedDoneTasks = allDoneTasks.slice(0, maxDoneTasks);
-      if (focusTaskId) {
-        const focusDone = allDoneTasks.find((t) => t.id === focusTaskId);
-        if (focusDone && !includedDoneTasks.some((t) => t.id === focusDone.id)) {
-          includedDoneTasks.push(focusDone);
-        }
-      }
-      omittedDoneCount = allDoneTasks.length - includedDoneTasks.length;
-    }
-    const tasksToRender = [...activeTasks, ...includedDoneTasks];
-    const runsByTask = /* @__PURE__ */ new Map();
-    for (const run of snapshot.runs) {
-      if (run.deletedAt !== null || run.featureId !== featureId) continue;
-      const list = runsByTask.get(run.taskId) ?? [];
-      list.push(run);
-      runsByTask.set(run.taskId, list);
-    }
-    const focusTask = focusTaskId ? allTasks.find((item) => item.id === focusTaskId) ?? null : null;
-    const lines = [
-      `# Storyline Context Pack: ${feature.title}`,
-      `- Feature ID: \`${feature.id}\`${feature.project ? ` | Project: \`${feature.project}\`` : ""}`,
-      ...focusTask ? [
-        `- \u5F53\u524D\u805A\u7126\u4EFB\u52A1: **${focusTask.title}** (Task ID: \`${focusTask.id}\`, \u72B6\u6001: \`${focusTask.status}\`)`
-      ] : [],
-      "",
-      "## \u5F53\u524D\u89C4\u683C\u8BF4\u660E (Spec)",
-      feature.spec || "\uFF08\u6682\u65E0\u8BF4\u660E\uFF09",
-      "",
-      "## \u5173\u952E\u8BBE\u8BA1\u51B3\u7B56\u4E0E\u7EA6\u675F (Decisions)",
-      ...feature.decisions.length > 0 ? feature.decisions.map((decision) => `- ${decision}`) : ["- \uFF08\u6682\u65E0\u8BB0\u5F55\uFF09"],
-      "",
-      "## \u6838\u5FC3\u6587\u4EF6\u6E05\u5355 (Key Files)",
-      ...feature.keyFiles.length > 0 ? feature.keyFiles.map((file) => `- \`${file}\``) : ["- \uFF08\u6682\u65E0\u8BB0\u5F55\uFF09"],
-      "",
-      "## \u5386\u53F2\u8FED\u4EE3\u4E0E\u4EFB\u52A1\u8BB0\u5F55 (Iterations)"
-    ];
-    if (tasksToRender.length === 0) {
-      lines.push("- \uFF08\u6682\u65E0\u8FED\u4EE3\u4EFB\u52A1\uFF09");
-    } else {
-      for (const task of tasksToRender) {
-        const linkedRuns = runsByTask.get(task.id) ?? [];
-        const convList = linkedRuns.map(
-          (run) => run.conversationTitle ? `${run.conversationTitle} (\`${run.conversationId}\`, ${run.status})` : `\`${run.conversationId}\`(${run.status})`
-        ).join(", ");
-        const ownerInfo = task.owner ? ` | Owner: \`${task.owner}\`` : "";
-        const releaseInfo = task.release ? ` | Release: \`${task.release}\`` : "";
-        const commitInfo = task.commitHash ? ` | commit: \`${task.commitHash}\`` : "";
-        const focusBadge = task.id === focusTaskId ? " **[\u5F53\u524D\u8FED\u4EE3]**" : "";
-        lines.push(`### [${task.status}] ${task.title}${focusBadge}`);
-        lines.push(
-          `- Task ID: \`${task.id}\` | Assignee: \`${task.assignee}\`${ownerInfo}${releaseInfo}${commitInfo}`
-        );
-        if (task.description) lines.push(`- \u76EE\u6807: ${task.description}`);
-        if (task.summary) lines.push(`- \u8FED\u4EE3\u6458\u8981: ${task.summary}`);
-        if (convList) lines.push(`- \u5173\u8054\u4F1A\u8BDD: ${convList}`);
-        lines.push("");
-      }
-      if (omittedDoneCount > 0) {
-        lines.push(
-          `> \u6CE8\uFF1A\u4E3A\u63A7\u5236\u4E0A\u4E0B\u6587\u4F53\u79EF\uFF0C\u5DF2\u7701\u7565 ${omittedDoneCount} \u6761\u66F4\u65E9\u7684\u5DF2\u5B8C\u6210\u8FED\u4EE3\uFF08\u53EF\u5728 Storyline \u9762\u677F\u9009\u62E9\u300C\u5168\u90E8\u5386\u53F2\u300D\u67E5\u770B\u5B8C\u6574\u5185\u5BB9\uFF09\u3002`
-        );
-        lines.push("");
-      }
-    }
-    lines.push("---");
-    lines.push(
-      "\u5B8C\u6210\u672C\u6B21\u8FED\u4EE3\u540E\uFF0C\u8BF7\u8C03\u7528 MCP \u5DE5\u5177 `record_iteration_summary` \u5199\u56DE\u6539\u52A8\u6458\u8981\u3001\u5173\u952E\u51B3\u7B56\u4E0E commitHash\uFF0C\u4FBF\u4E8E\u540E\u7EED\u8FED\u4EE3\u65E0\u7F1D\u8854\u63A5\u3002"
+    return {
+      task: tagRemoteTask(result.task),
+      feature: tagRemoteFeature(result.feature),
+      runs: (Array.isArray(result.runs) ? result.runs : []).map(tagRemoteRun)
+    };
+  }
+  async searchStoryline(filter) {
+    const params = new URLSearchParams();
+    params.set("q", filter.query.trim());
+    if (filter.project?.trim()) params.set("project", filter.project.trim());
+    if (filter.release?.trim()) params.set("release", filter.release.trim());
+    params.set("limit", String(normalizeSearchLimit(filter.limit)));
+    const result = await this.requestJson(
+      "GET",
+      `/api/v1/search?${params.toString()}`
     );
-    return lines.join("\n");
+    return (Array.isArray(result.hits) ? result.hits : []).map((hit) => ({
+      ...hit,
+      scope: "remote"
+    }));
   }
 };
 
@@ -23936,18 +25280,80 @@ var CompositeBoardStore = class {
       snapshot: mergedSnapshot
     };
   }
-  async buildFeatureContextPack(featureId, focusTaskId, maxDoneTasks = 5) {
+  async buildFeatureContextPack(featureId, focusTaskId, maxDoneTasks = 5, mode = "full") {
     const scope = await this.resolveEntityScope("feature", featureId);
     const targetStore = this.getStoreForScope(scope);
     const markdown = await targetStore.buildFeatureContextPack(
       featureId,
       focusTaskId,
-      maxDoneTasks
+      maxDoneTasks,
+      mode
     );
     if (scope === "remote") {
       this.markRemoteConnected();
     }
     return markdown;
+  }
+  async getTaskDetail(taskId) {
+    const scope = await this.resolveEntityScope("task", taskId);
+    const targetStore = this.getStoreForScope(scope);
+    const detail = await targetStore.getTaskDetail(taskId);
+    if (scope === "remote") {
+      this.markRemoteConnected();
+    }
+    const taggedTask = tagTaskScope(detail.task, scope);
+    const taggedFeature = tagFeatureScope(detail.feature, scope);
+    const taggedRuns = detail.runs.map((run) => tagRunScope(run, scope));
+    this.taskScopeCache.set(taggedTask.id, scope);
+    this.featureScopeCache.set(taggedFeature.id, scope);
+    for (const run of taggedRuns) {
+      this.runScopeCache.set(run.id, scope);
+    }
+    return {
+      task: taggedTask,
+      feature: taggedFeature,
+      runs: taggedRuns
+    };
+  }
+  async searchStoryline(filter) {
+    const scopeFilter = filter.scope ?? "all";
+    const limit = normalizeSearchLimit(filter.limit);
+    const normalizedFilter = { ...filter, limit };
+    if (scopeFilter === "local") {
+      const localHits2 = await this.localStore.searchStoryline(normalizedFilter);
+      return localHits2.map((hit) => ({ ...hit, scope: "local" }));
+    }
+    if (scopeFilter === "remote") {
+      if (!this.remoteStore) {
+        return [];
+      }
+      try {
+        const remoteHits2 = await this.remoteStore.searchStoryline(normalizedFilter);
+        this.markRemoteConnected();
+        return remoteHits2.map((hit) => ({ ...hit, scope: "remote" }));
+      } catch (err) {
+        this.markRemoteDisconnected(err);
+        return [];
+      }
+    }
+    const localPromise = this.localStore.searchStoryline(normalizedFilter).then((hits) => hits.map((hit) => ({ ...hit, scope: "local" })));
+    const remotePromise = this.remoteStore ? this.remoteStore.searchStoryline(normalizedFilter).then((hits) => {
+      this.markRemoteConnected();
+      return hits.map((hit) => ({ ...hit, scope: "remote" }));
+    }).catch((err) => {
+      this.markRemoteDisconnected(err);
+      return [];
+    }) : Promise.resolve([]);
+    const [localHits, remoteHits] = await Promise.all([localPromise, remotePromise]);
+    const mergedByKey = /* @__PURE__ */ new Map();
+    for (const hit of [...localHits, ...remoteHits]) {
+      const key = `${hit.entityType}:${hit.taskId ?? hit.featureId}`;
+      const existing = mergedByKey.get(key);
+      if (!existing || hit.score > existing.score || hit.score === existing.score && hit.updatedAt > existing.updatedAt) {
+        mergedByKey.set(key, hit);
+      }
+    }
+    return Array.from(mergedByKey.values()).sort((a, b) => b.score - a.score || b.updatedAt.localeCompare(a.updatedAt)).slice(0, limit);
   }
 };
 
@@ -23966,15 +25372,15 @@ function resolveDataDirectory() {
   if (process.env.PLUGIN_DATA) {
     return process.env.PLUGIN_DATA;
   }
-  return path4.join(os3.homedir(), ".storyline");
+  return path6.join(os4.homedir(), ".storyline");
 }
 function readBundledAppHtml() {
-  const currentDir = path4.dirname(fileURLToPath(import.meta.url));
-  const htmlPath = process.env.FEATURE_BOARD_APP_HTML || path4.resolve(currentDir, "app.html");
-  if (!fs4.existsSync(htmlPath)) {
+  const currentDir = path6.dirname(fileURLToPath(import.meta.url));
+  const htmlPath = process.env.FEATURE_BOARD_APP_HTML || path6.resolve(currentDir, "app.html");
+  if (!fs6.existsSync(htmlPath)) {
     return `<!doctype html><html><body><p>Missing bundled UI at ${htmlPath}. Run npm run build:ui.</p></body></html>`;
   }
-  return fs4.readFileSync(htmlPath, "utf8");
+  return fs6.readFileSync(htmlPath, "utf8");
 }
 async function executeMutatingToolHandler(action) {
   try {
@@ -24292,21 +25698,97 @@ server.registerTool(
   "get_feature_context_pack",
   {
     title: "Get Feature Context Pack",
-    description: "Build a compact Markdown Context Pack (spec, decisions, key files, and recent iteration summaries) for starting a new iteration.",
+    description: 'Build a compact Markdown Context Pack (spec, decisions, key files, and recent iteration summaries) for starting a new iteration. Supports mode="index" for progressive disclosure.',
     inputSchema: {
       featureId: external_exports.string().min(1),
       focusTaskId: external_exports.string().optional(),
-      maxDoneTasks: external_exports.number().int().min(0).max(100).optional().describe("Max completed tasks to include (default 5; 0 means all)")
+      maxDoneTasks: external_exports.number().int().min(0).max(100).optional().describe("Max completed tasks to include (default 5; 0 means all)"),
+      mode: external_exports.enum(["full", "index"]).optional().describe('Context pack verbosity: "full" (default) or "index" (compact 1-line iteration index)')
     }
   },
-  async ({ featureId, focusTaskId, maxDoneTasks }) => {
-    const markdown = await store.buildFeatureContextPack(featureId, focusTaskId, maxDoneTasks ?? 5);
+  async ({ featureId, focusTaskId, maxDoneTasks, mode }) => {
+    const resolvedMode = mode ?? "full";
+    const markdown = await store.buildFeatureContextPack(
+      featureId,
+      focusTaskId,
+      maxDoneTasks ?? 5,
+      resolvedMode
+    );
     return {
       content: [{ type: "text", text: markdown }],
       structuredContent: {
         featureId,
+        mode: resolvedMode,
         resourceUri: `feature://context/${featureId}`,
         markdown
+      }
+    };
+  }
+);
+server.registerTool(
+  "get_task_detail",
+  {
+    title: "Get Task Detail",
+    description: "Fetch full details of a single iteration Task, including its parent Feature and linked Conversation Runs.",
+    inputSchema: {
+      taskId: external_exports.string().min(1)
+    }
+  },
+  async ({ taskId }) => {
+    const detail = await store.getTaskDetail(taskId);
+    const { task, feature, runs } = detail;
+    const lines = [
+      `# [${task.status}] ${task.title}`,
+      `- Task ID: \`${task.id}\` | Feature: **${feature.title}** (\`${feature.id}\`)`,
+      `- Assignee: \`${task.assignee}\`${task.owner ? ` | Owner: \`${task.owner}\`` : ""}${task.release ? ` | Release: \`${task.release}\`` : ""}${task.commitHash ? ` | Commit: \`${task.commitHash}\`` : ""}`,
+      "",
+      "## \u76EE\u6807 (Description)",
+      task.description || "\uFF08\u6682\u65E0\u63CF\u8FF0\uFF09",
+      "",
+      "## \u8FED\u4EE3\u6458\u8981 (Summary)",
+      task.summary || "\uFF08\u6682\u65E0\u6458\u8981\uFF09",
+      "",
+      "## \u5173\u8054\u4F1A\u8BDD (Runs)",
+      ...runs.length > 0 ? runs.map(
+        (run) => `- \`${run.conversationId}\` (${run.status})${run.conversationTitle ? ` \u2014 ${run.conversationTitle}` : ""}${run.note ? `: ${run.note}` : ""}`
+      ) : ["- \uFF08\u6682\u65E0\u5173\u8054\u4F1A\u8BDD\uFF09"]
+    ];
+    return {
+      content: [{ type: "text", text: lines.join("\n") }],
+      structuredContent: detail
+    };
+  }
+);
+server.registerTool(
+  "search_storyline",
+  {
+    title: "Search Storyline",
+    description: "Search across Storyline Features and Iteration Tasks by keywords, with optional project, release, scope, and limit filters.",
+    inputSchema: {
+      query: external_exports.string().min(1).describe("Search keywords across features and tasks"),
+      project: external_exports.string().optional(),
+      release: external_exports.string().optional(),
+      scope: external_exports.enum(["all", "local", "remote"]).optional(),
+      limit: external_exports.number().int().min(1).max(50).optional()
+    }
+  },
+  async (args) => {
+    const hits = await store.searchStoryline(args);
+    const summaryText = hits.length === 0 ? `No Storyline matches found for "${args.query}".` : [
+      `Found ${hits.length} match(es) for "${args.query}":`,
+      ...hits.map((hit, idx) => {
+        if (hit.entityType === "task") {
+          return `${idx + 1}. [task/${hit.status ?? "todo"}] **${hit.taskTitle ?? ""}** (\`${hit.taskId ?? ""}\`) in ${hit.featureTitle} (\`${hit.featureId}\`)${hit.release ? ` | ${hit.release}` : ""} \u2014 ${hit.snippet}`;
+        }
+        return `${idx + 1}. [feature] **${hit.featureTitle}** (\`${hit.featureId}\`)${hit.project ? ` | ${hit.project}` : ""} \u2014 ${hit.snippet}`;
+      })
+    ].join("\n");
+    return {
+      content: [{ type: "text", text: summaryText }],
+      structuredContent: {
+        query: args.query,
+        total: hits.length,
+        hits
       }
     };
   }
@@ -24548,6 +26030,194 @@ server.registerTool(
         {
           type: "text",
           text: `Published feature ${result.feature.id} (${result.tasks.length} tasks, ${result.runs.length} runs) to remote sync server.`
+        }
+      ],
+      structuredContent: result
+    };
+  })
+);
+server.registerTool(
+  "generate_iteration_summary_draft",
+  {
+    title: "Generate Iteration Summary Draft",
+    description: "Run a headless background agy CLI call over linked conversation transcripts to draft an iteration summary, optionally auto-applying it to the task (app-only).",
+    inputSchema: {
+      taskId: external_exports.string().min(1),
+      extraHint: external_exports.string().optional(),
+      locale: external_exports.enum(["zh", "en"]).optional(),
+      autoApply: external_exports.boolean().optional(),
+      nextStatus: external_exports.enum(TASK_STATUSES).optional(),
+      expectedVersion: external_exports.number().int().min(1).optional()
+    },
+    _meta: { ui: { visibility: ["app"] } }
+  },
+  async (args) => executeMutatingToolHandler(async () => {
+    const result = await generateBackgroundIterationSummary({
+      store,
+      taskId: args.taskId,
+      extraHint: args.extraHint,
+      locale: args.locale,
+      dataDir
+    });
+    if (result.available && result.draft && args.autoApply) {
+      const { task, feature, updatedRuns } = await store.recordIterationSummary({
+        taskId: args.taskId,
+        summary: result.draft.summary,
+        commitHash: result.draft.commitHash || void 0,
+        newDecisions: result.draft.newDecisions,
+        newKeyFiles: result.draft.newKeyFiles,
+        nextStatus: args.nextStatus,
+        expectedVersion: args.expectedVersion
+      });
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Generated and applied iteration summary for ${task.id} (${task.status}) from ${result.usedConversationIds.length} conversation(s).`
+          }
+        ],
+        structuredContent: {
+          ...result,
+          applied: true,
+          task,
+          feature,
+          updatedRuns
+        }
+      };
+    }
+    const summaryText = result.available ? `Generated iteration summary draft for ${args.taskId} from ${result.usedConversationIds.length} conversation(s).` : result.reason ?? "Background iteration summarizer unavailable.";
+    return {
+      content: [{ type: "text", text: summaryText }],
+      structuredContent: {
+        ...result,
+        applied: false
+      }
+    };
+  })
+);
+server.registerTool(
+  "list_unlinked_conversations",
+  {
+    title: "List Unlinked Local Conversations",
+    description: "Scan local conversation_summaries.db and return recent non-noise, non-subagent conversations not yet linked or dismissed (app-only).",
+    inputSchema: {
+      limit: external_exports.number().int().min(1).max(200).optional()
+    },
+    _meta: { ui: { visibility: ["app"] } }
+  },
+  async (args) => {
+    const result = await listUnlinkedLocalConversations({
+      store,
+      dataDir,
+      limit: args.limit
+    });
+    const summaryText = result.available ? `Found ${result.unlinked.length} unlinked local conversation(s).` : result.reason ?? "Local conversation discovery unavailable.";
+    return {
+      content: [{ type: "text", text: summaryText }],
+      structuredContent: result
+    };
+  }
+);
+server.registerTool(
+  "dismiss_unlinked_conversations",
+  {
+    title: "Dismiss Unlinked Conversations",
+    description: "Persistently ignore one or more local conversation IDs so they no longer appear in unlinked discovery (app-only).",
+    inputSchema: {
+      conversationIds: external_exports.array(external_exports.string().min(1)).min(1)
+    },
+    _meta: { ui: { visibility: ["app"] } }
+  },
+  async ({ conversationIds }) => {
+    const totalDismissed = dismissLocalConversations(dataDir, conversationIds);
+    return {
+      content: [
+        {
+          type: "text",
+          text: `Dismissed ${conversationIds.length} conversation(s) (${totalDismissed} total ignored).`
+        }
+      ],
+      structuredContent: {
+        dismissedCount: conversationIds.length,
+        totalDismissed
+      }
+    };
+  }
+);
+server.registerTool(
+  "suggest_conversation_assignments",
+  {
+    title: "Suggest Conversation Assignments",
+    description: "Run a headless background agy CLI call to classify unlinked local conversations into existing features, new features, or skip (app-only).",
+    inputSchema: {
+      conversationIds: external_exports.array(external_exports.string()).optional(),
+      locale: external_exports.enum(["zh", "en"]).optional()
+    },
+    _meta: { ui: { visibility: ["app"] } }
+  },
+  async (args) => {
+    const listed = await listUnlinkedLocalConversations({
+      store,
+      dataDir,
+      limit: 100
+    });
+    if (!listed.available) {
+      const result2 = {
+        available: false,
+        suggestions: [],
+        reason: listed.reason
+      };
+      return {
+        content: [{ type: "text", text: listed.reason ?? "Local conversation discovery unavailable." }],
+        structuredContent: result2
+      };
+    }
+    const requestedIds = args.conversationIds && args.conversationIds.length > 0 ? new Set(args.conversationIds.map((id) => id.trim()).filter(Boolean)) : null;
+    const targetConversations = requestedIds ? listed.unlinked.filter((conv) => requestedIds.has(conv.id)) : listed.unlinked;
+    const result = await suggestConversationAssignmentsWithAgy({
+      store,
+      conversations: targetConversations,
+      locale: args.locale
+    });
+    const summaryText = result.available ? `Generated ${result.suggestions.length} conversation assignment suggestion(s).` : result.reason ?? "Background AI triage unavailable.";
+    return {
+      content: [{ type: "text", text: summaryText }],
+      structuredContent: result
+    };
+  }
+);
+server.registerTool(
+  "apply_conversation_assignments",
+  {
+    title: "Apply Conversation Assignments",
+    description: "Batch apply triage decisions: attach conversations to existing features, create new grouped features/tasks, or dismiss skipped conversations (app-only).",
+    inputSchema: {
+      assignments: external_exports.array(
+        external_exports.object({
+          conversationId: external_exports.string().min(1),
+          conversationTitle: external_exports.string(),
+          action: external_exports.enum(["attach_feature", "new_feature", "skip"]),
+          featureId: external_exports.string().optional(),
+          featureTitle: external_exports.string().optional(),
+          project: external_exports.string().optional(),
+          taskTitle: external_exports.string().optional(),
+          taskStatus: external_exports.enum(TASK_STATUSES).optional()
+        })
+      ).min(1)
+    },
+    _meta: { ui: { visibility: ["app"] } }
+  },
+  async ({ assignments }) => executeMutatingToolHandler(async () => {
+    const result = await applyConversationAssignments({
+      store,
+      dataDir,
+      assignments
+    });
+    return {
+      content: [
+        {
+          type: "text",
+          text: `Applied assignments: ${result.createdFeatures} feature(s), ${result.createdTasks} task(s), ${result.linkedRuns} linked run(s), ${result.dismissed} dismissed.`
         }
       ],
       structuredContent: result
