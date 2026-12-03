@@ -13,8 +13,9 @@
   - **L2 Iteration / Task**: Draggable 5-column Kanban board (`Backlog / Todo / In Progress / In Review / Done`, optional `Blocked`), timeline view, sparse midpoint ordering, optional human owner (`owner`), executor (`agy / codex / claude / human`), and optional target release (`release`).
   - **L3 Run / Conversation**: Links Antigravity conversation IDs & execution status per task, with local vs. remote machine ownership isolation and automatic status syncing via local `ConversationService`.
 - **Seamless Context Continuity**
-  - **Context Pack**: Generates a compact Markdown briefing (spec, decisions, key files, active tasks, and recent iteration summaries) ready for one-click mounting into Antigravity chat or copying into any AI tool.
-  - **AI Summary Precipitation**: Dragging a task to `Done` (or clicking precipitate) prompts the agent to call `record_iteration_summary` with summary, new decisions, key files, and `commitHash`.
+  - **Context Pack & Cross-Storyline Search**: Generates a Markdown briefing (spec, decisions, key files, active tasks, and iteration history) with a token-saving **Index-Only (`index`)** mode for on-demand expansion (`get_task_detail`), plus cross-storyline full-text search (`search_storyline`).
+  - **Silent Background AI Precipitation**: Dragging a task to `Done` (or clicking precipitate) can silently draft the iteration summary, `commitHash`, decisions, and key files in the background without opening a new chat — or send a prompt to the active chat to call `record_iteration_summary`.
+  - **Unlinked Conversation Discovery & AI Auto-Triage**: The topbar **Inbox** automatically discovers unlinked local conversations and supports one-click **AI Auto-Triage in Background** to classify them into existing storylines, propose new storylines, or dismiss noise in batch.
 - **Local Private + Self-Hosted Shared Coexistence**
   - **Zero-config local mode by default**: Works out of the box with `${PLUGIN_DATA}/board-store.json`.
   - **Hot-switchable Sync Settings**: Open Sync Settings in the topbar to connect a self-hosted sync server (`serverUrl`, Bearer `token`, collaborator identity), test connectivity, and reload live without restarting MCP.
@@ -41,6 +42,7 @@ agy plugin install ./plugins/storyline
 Entrypoints inside Antigravity:
 - **Global Sidebar**: Full-page Storyline board.
 - **Aux Pane (Recommended)**: Side-by-side with any conversation for one-click Context Pack mounting, starting new iteration chats, and AI summary precipitation.
+- **`/storyline` Slash Command (Built-in Skill)**: Type `/storyline`, `/storyline search <keyword>`, `/storyline continue <feature>`, or `/storyline summarize` in chat or CLI to let AI route directly to the right Storyline MCP tools.
 
 ## Codex Interoperability (Shared Board)
 

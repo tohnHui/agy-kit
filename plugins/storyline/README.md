@@ -13,8 +13,9 @@ Antigravity MCP App 插件：以**功能故事线（Storyline）**串联多轮�
   - **L2 Iteration / Task**：可拖拽 5 列看板（Backlog / Todo / In Progress / In Review / Done，可选显示 Blocked），支持跨列流转与同列拖拽排序，以及故事线时间线视图。
   - **L3 Run / Conversation**：记录每次迭代关联的 Antigravity 会话 ID 与运行状态，支持一键复制 ID、在 Aux Pane 发送可点击的会话跳转链接、解除关联以及通过本地 `ConversationService` 自动同步已结束会话状态。
 - **上下文无缝衔接**
-  - **Context Pack**：自动汇总档案、未完成任务与最近 N 条已完成迭代摘要（支持精简 / 扩展 / 全部历史切换），可一键挂载到当前对话或新开后台迭代会话。
-  - **AI 自动沉淀**：任务拖入 Done（且尚未填写摘要）或手动触发时，可向当前对话发送沉淀指令，由 AI 结合上下文与 Git 记录调用 `record_iteration_summary` 写回摘要、决策与 commitHash。
+  - **Context Pack（含极简索引模式）**：自动汇总档案、未完成任务与最近 N 条已完成迭代摘要（支持极简索引 `index` 省 Token 按需展开 / 精简 / 扩展 / 全部历史切换），可一键挂载到当前对话或新开后台迭代会话；支持跨故事线全文检索（`search_storyline`）。
+  - **AI 后台静默沉淀**：任务拖入 Done（且尚未填写摘要）或手动触发时，支持**后台静默生成迭代摘要**（读取关联会话自动提炼摘要、决策、核心文件与 `commitHash`，无需新开对话），也支持向当前对话发送沉淀指令写回 `record_iteration_summary`。
+  - **未关联会话发现与智能归类**：顶栏「待归档」自动扫描未绑定看板的本地会话，支持一键「AI 后台智能归类」（自动匹配已有故事线、提议新建故事线或跳过杂谈）并批量归档或忽略。
 - **本地私有 + 远端共享共存**
   - **界面「同步设置」**：点击顶部同步状态/「同步设置」即可启用或切换远端共享服务器（地址、Bearer Token、协作显示名/用户 ID），支持「测试连接」与保存后热重载（无需重启 MCP）。
   - **本地转共享**：新建故事线可选「本地私有」或「团队共享」，也可在本地故事线详情中一键「发布到共享」（连同任务与会话记录上传至远端并清理本地私有副本），顶栏支持按「全部 / 仅本地 / 仅共享」筛选。
@@ -33,9 +34,10 @@ Antigravity MCP App 插件：以**功能故事线（Storyline）**串联多轮�
 agy plugin install ./plugins/storyline
 ```
 
-安装后提供两个 UI 入口：
+安装后提供三个使用入口：
 - **Global 全页**：在 Antigravity 左侧插件栏打开 Storyline。
 - **Aux Pane（推荐）**：在任意对话右侧辅助面板打开 Storyline，支持「挂载上下文」「新开迭代会话」「AI 自动沉淀」等对话联动能力。
+- **`/storyline` 快捷斜杠命令**（内置 Skill）：在 Antigravity 输入框或 CLI 中直接敲 `/storyline`、`/storyline 搜 <关键词>`、`/storyline 继续 <功能名>`、`/storyline 沉淀`，让 AI 自动路由到对应 MCP 工具。
 
 ## 与 Codex 互通（共享同一份看板数据）
 
